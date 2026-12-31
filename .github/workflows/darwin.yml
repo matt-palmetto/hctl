@@ -10,7 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 32b0c0c8d88109bd6325dc3d8f81432b2f94df89
+          ref: 091e56f5830233ca32d4f96cb728f9c2a02ac8fb
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
@@ -47,6 +47,8 @@ jobs:
                 let history = 0;
                 const items = [
                   {name:'Secure the entry',enabled:true,triggers:[{kind:'time',at:'01:00:00'}],actions:['lock.lock lock.side'],link:'https://demo.invalid/edit/1'},
+                  {name:'Reading hour',enabled:true,triggers:[{kind:'time',at:'18:00:00'}],actions:['scene.turn_on scene.reading']},
+                  {name:'Close the bay',enabled:true,triggers:[{kind:'time',at:'08:32:00'}],actions:['cover.close_cover cover.bay']},
                   {name:'Morning lights',enabled:true,triggers:[{kind:'time',at:'06:30:00'}],actions:['light.turn_on light.desk']},
                   {name:'Open the studio',enabled:true,triggers:[{kind:'time',at:'08:30:00'}],actions:['lock.unlock lock.side'],conditional:true},
                   {name:'Finish the day',enabled:true,triggers:[{kind:'sunset',offset:-900}],actions:['scene.turn_on scene.dusk']},
@@ -71,8 +73,8 @@ jobs:
                     if (p==='/api/rules') rules.push({...r.request().postDataJSON(),slug:'evening'});
                   }
                   const json = ({
-                    '/api/ha/schedules':{at:new Date().toISOString(),zone:'America/Chicago',items},
-                    '/api/rules':{rules,local_time:new Date().toISOString()},
+                    '/api/ha/schedules':{at:new Date().toISOString(),zone:'Etc/GMT+6',items},
+                    '/api/rules':{rules,local_time:'2026-01-02T12:00:00-06:00'},
                     '/api/routines':{routines,revisions:{dusk:'demo'}},
                     '/api/info':{house_name:'Sample'},
                     '/api/state':{inventory:{ha:{configured:true},messana:{configured:width===1440}}},
@@ -105,11 +107,15 @@ jobs:
                 assert.equal(history,width===1440 ? 1 : 0);
                 await page.getByRole('tab',{name:'Schedules'}).click();
                 await page.locator('.plan-row').first().waitFor();
-                assert.equal(await page.locator('.plan-row').count(),4);
+                assert.equal(await page.locator('.plan-row').count(),6);
                 await fits();
                 await page.screenshot({path:'agenda-'+width+'.png',fullPage:true});
-                await page.locator('[data-plan=filter][data-id=access]').click();
+                await page.locator('.time-pin').filter({hasText:'2'}).filter({has:page.locator('b')}).first().click();
                 assert.equal(await page.locator('.plan-row').count(),2);
+                await page.locator('[data-plan=layout][data-id=list]').click();
+                assert.equal(await page.locator('.day-chart').count(),0);
+                await page.locator('[data-plan=filter][data-id=access]').click();
+                assert.equal(await page.locator('.plan-row').count(),3);
                 await page.locator('.plan-row summary').first().click();
                 await page.getByText('Edit in Home Assistant',{exact:false}).waitFor();
                 await page.locator('[data-plan=filter][data-id=events]').click();
