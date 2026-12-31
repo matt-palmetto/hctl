@@ -10,7 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: f411d5b7b89ec39b7199f7f33126373b18a721f3
+          ref: 32b0c0c8d88109bd6325dc3d8f81432b2f94df89
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
@@ -86,11 +86,12 @@ jobs:
                 await page.locator('.ha-entry').waitFor();
                 const fits = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
                 await fits();
-                page.once('dialog', d => d.dismiss());
+                page.on('dialog', d => {errors.push('Unexpected browser prompt'); d.dismiss()});
                 await page.getByRole('button',{name:'Open Workshop'}).click();
+                await page.locator('#decision [value=cancel]').click();
                 assert.equal(calls.length,0);
-                page.once('dialog', d => d.accept());
                 await page.getByRole('button',{name:'Lock Side'}).click();
+                await page.locator('#decision [value=proceed]').click();
                 await page.waitForTimeout(250);
                 assert.deepEqual(calls,[['locks','lock','lock.side','--confirm']]);
                 await page.getByRole('tab',{name:/Rooms/}).click();
@@ -123,12 +124,18 @@ jobs:
                 await page.locator('.scene-tile [data-plan=schedule]').click();
                 assert.deepEqual(routines[0].steps,[['ha','apply','light.desk=35%']]);
                 await page.locator('dialog [name=name]').fill('Evening');
-                await page.locator('dialog [type=time]').fill('18:15');
+                await page.locator('#composer [name=minute]').fill('15');
                 await page.locator('dialog .repeat-days label').first().click();
                 await page.screenshot({path:'schedule-'+width+'.png'});
-                page.once('dialog', d=>d.accept());
-                await page.locator('dialog [type=submit]').click();
-                await page.locator('dialog').waitFor({state:'hidden'});
+                await page.locator('#composer [type=submit]').click();
+                await page.locator('.schedule-check').waitFor();
+                await page.screenshot({path:'review-'+width+'.png'});
+                assert.equal(rules.length,0);
+                await page.locator('[data-back]').click();
+                assert.equal(await page.locator('[name=minute]').inputValue(),'15');
+                await page.locator('#composer [type=submit]').click();
+                await page.locator('#composer [type=submit]').click();
+                await page.locator('#composer').waitFor({state:'hidden'});
                 assert.equal(rules[0].time,'18:15');
                 assert.equal(rules[0].days.length,6);
                 assert.deepEqual(rules[0].steps,routines[0].steps);
