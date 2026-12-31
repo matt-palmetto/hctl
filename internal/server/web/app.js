@@ -479,13 +479,16 @@
       ${ha.registry_stale ? '<p class="ha-warn">Registry unavailable. Room and integration labels may be out of date.</p>' : ''}
       ${ha.incidents.map(i => {
         const retry = i.entry_state === 'setup_retry';
-        const status = retry ? 'Retrying setup' : i.entry_state === 'loaded' ? 'Integration loaded' : haLabel(i.entry_state || '');
-        return `<details class="ha-issue"><summary data-key="${esc(i.integration + '/' + i.entry_state)}">
+        const problems = {invalid_json:'Invalid JSON response', connection:'Communication failed', authentication:'Sign-in failed'};
+        const status = retry ? (problems[i.problem] || 'Setup incomplete')+' · HA retries automatically' :
+          i.entry_state === 'loaded' ? 'Integration loaded' : haLabel(i.entry_state || '');
+        return `<details class="ha-issue"><summary data-key="${esc(i.integration + '/' + i.entry_state + '/' + (i.problem || ''))}">
           <strong>${esc(labels[i.integration] || haLabel(i.integration))}</strong>
           <small class="${retry ? 'ha-warn' : ''}">${esc(status)}</small>
           <b class="num">${i.affected.length}</b>
           <span class="ha-meter" aria-hidden="true"><i style="width:${100*i.affected.length/total}%"></i></span></summary>
-          ${retry ? '<p class="ha-hint">Home Assistant is retrying this integration. Check its connection before troubleshooting individual devices.</p>' : ''}
+          ${retry ? '<p class="ha-hint">Home Assistant will try again. The count shows affected entities, not attempts.</p>' : ''}
+          ${i.link ? `<a href="${esc(i.link)}" class="ha-link" target="_blank" rel="noopener noreferrer">Manage in Home Assistant ↗</a>` : ''}
           ${i.affected.map(d => `<div class="ha-row"><span class="ha-name">${esc(haName(d))}<small>${esc(d.entity_id)}</small></span>
             <small>${esc(haLabel(d.state))}${d.last_changed ? ' · ' + esc(new Date(d.last_changed).toLocaleString()) : ''}</small></div>`).join('')}</details>`;
       }).join('')}`;

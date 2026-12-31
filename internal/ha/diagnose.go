@@ -15,7 +15,23 @@ import (
 	"golang.org/x/net/websocket"
 )
 
-type location struct{ Area, Platform, Entry string }
+type location struct{ Area, Platform, Entry, Problem string }
+
+// Config entry errors can contain private URLs, user names and credentials.
+// Only return stable categories, even when the original message is unfamiliar.
+func setupProblem(reason string) string {
+	reason = strings.ToLower(reason)
+	switch {
+	case strings.Contains(reason, "decode json"), strings.Contains(reason, "invalid json"):
+		return "invalid_json"
+	case strings.Contains(reason, "communicating with"), strings.Contains(reason, "cannot connect"), strings.Contains(reason, "connection refused"), strings.Contains(reason, "timed out"):
+		return "connection"
+	case strings.Contains(reason, "authentication failed"), strings.Contains(reason, "invalid credentials"):
+		return "authentication"
+	}
+	return ""
+}
+
 type registry map[string]location
 
 // Join only public labels and integration states. Never send registry records,
@@ -63,8 +79,9 @@ func (c client) registry(ctx context.Context) (registry, error) {
 		Name string
 	}
 	var entries []struct {
-		ID    string `json:"entry_id"`
-		State string
+		ID     string `json:"entry_id"`
+		State  string
+		Reason string
 	}
 	requests := []struct {
 		command string
@@ -95,8 +112,12 @@ func (c client) registry(ctx context.Context) (registry, error) {
 	for _, a := range areas {
 		areaName[a.ID] = a.Name
 	}
+	problems := map[string]string{}
 	for _, e := range entries {
 		entryState[e.ID] = e.State
+		if e.State == "setup_retry" || e.State == "setup_error" {
+			problems[e.ID] = setupProblem(e.Reason)
+		}
 	}
 	out := registry{}
 	for _, e := range entities {
@@ -104,7 +125,7 @@ func (c client) registry(ctx context.Context) (registry, error) {
 		if area == "" {
 			area = deviceArea[e.Device]
 		}
-		out[e.ID] = location{areaName[area], e.Platform, entryState[e.Entry]}
+		out[e.ID] = location{areaName[area], e.Platform, entryState[e.Entry], problems[e.Entry]}
 	}
 	return out, nil
 }
@@ -117,6 +138,8 @@ type Device struct {
 type Incident struct {
 	Integration string  `json:"integration"`
 	EntryState  string  `json:"entry_state,omitempty"`
+	Problem     string  `json:"problem,omitempty"`
+	Link        string  `json:"link,omitempty"`
 	Affected    []State `json:"affected"`
 }
 type Snapshot struct {
@@ -128,7 +151,8 @@ type Snapshot struct {
 
 func (c client) summarize(states []State, r registry) Snapshot {
 	out := Snapshot{At: time.Now().UTC(), Devices: []Device{}, Incidents: []Incident{}}
-	type key struct{ platform, entry string }
+	origin := uiOrigin()
+	type key struct{ platform, entry, problem string }
 	groups := map[key]int{}
 	for _, s := range states {
 		loc := r[s.ID]
@@ -136,12 +160,16 @@ func (c client) summarize(states []State, r registry) Snapshot {
 			loc.Platform = "unassigned"
 		}
 		if s.State == "unknown" || s.State == "unavailable" || s.State == "missing" {
-			k := key{loc.Platform, loc.Entry}
+			k := key{loc.Platform, loc.Entry, loc.Problem}
 			idx, ok := groups[k]
 			if !ok {
 				idx = len(out.Incidents)
 				groups[k] = idx
-				out.Incidents = append(out.Incidents, Incident{Integration: k.platform, EntryState: k.entry})
+				group := Incident{Integration: k.platform, EntryState: k.entry, Problem: k.problem}
+				if origin != "" && simpleWord.MatchString(k.platform) && k.platform != "unassigned" {
+					group.Link = origin + "/config/integrations/integration/" + k.platform
+				}
+				out.Incidents = append(out.Incidents, group)
 			}
 			out.Incidents[idx].Affected = append(out.Incidents[idx].Affected, s)
 		}
