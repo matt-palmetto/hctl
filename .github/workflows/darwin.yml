@@ -10,7 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 343e600c5c6f58c8920b5971223c2ae8f5f317c4
+          ref: fe0d23a763ef960f44e68a74f344205f98e45c4f
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
@@ -55,6 +55,9 @@ jobs:
               for (const width of [390, 1440]) {
                 const page = await browser.newPage({viewport:{width,height:900},colorScheme:width===390?'dark':'light'});
                 const errors = [], calls = [], routines = [], rules = [];
+                // The standalone controller uses the original climate history loader.
+                // Exercise a configured climate service for this build at both widths.
+                const climate = {configured:true};
                 let history = 0;
                 const items = [
                   {name:'Secure the entry',enabled:true,triggers:[{kind:'time',at:'01:00:00'}],actions:['lock.lock lock.side'],link:'https://demo.invalid/edit/1'},
@@ -80,6 +83,9 @@ jobs:
                   if (p==='/api/exec') calls.push(r.request().postDataJSON().args);
                   if (p==='/api/messana/history') history++;
                   if (r.request().method()==='POST') {
+                    if (p==='/api/routines' || p==='/api/rules') {
+                      assert.equal(r.request().headers()['if-none-match'],'*');
+                    }
                     if (p==='/api/routines') routines.push({...r.request().postDataJSON(),slug:'dusk'});
                     if (p==='/api/rules') rules.push({...r.request().postDataJSON(),slug:'evening'});
                   }
@@ -88,7 +94,7 @@ jobs:
                     '/api/rules':{rules,local_time:'2026-01-02T12:00:00-06:00'},
                     '/api/routines':{routines,revisions:{dusk:'demo'}},
                     '/api/info':{house_name:'Sample'},
-                    '/api/state':{inventory:{ha:{configured:true},messana:{configured:width===1440}}},
+                    '/api/state':{inventory:{ha:{configured:true},messana:climate}},
                     '/api/ha':{at:new Date().toISOString(), devices, incidents:[{integration:'demo',entry_state:'setup_retry',affected:[{entity_id:'sensor.temp',state:'unavailable'}]}]},
                     '/api/exec':{exit_code:0,stdout:''},
                   })[p] || {};
@@ -115,7 +121,7 @@ jobs:
                 await page.locator('.ha-issue summary').click();
                 await page.locator('.ha-issue .ha-row').waitFor();
                 await fits();
-                assert.equal(history,width===1440 ? 1 : 0);
+                assert.equal(history,climate.configured ? 1 : 0);
                 await page.getByRole('tab',{name:'Schedules'}).click();
                 await page.locator('.plan-row').first().waitFor();
                 assert.equal(await page.locator('.plan-row').count(),6);
@@ -163,6 +169,15 @@ jobs:
                 assert.equal(rules[0].time,'18:15');
                 assert.equal(rules[0].days.length,6);
                 assert.deepEqual(rules[0].steps,routines[0].steps);
+                assert.deepEqual(rules[0].steps,[['ha','apply','light.desk=35%']]);
+                await page.locator('.plan-row').filter({hasText:'Evening'}).first().waitFor();
+                await page.getByRole('tab',{name:'Scenes'}).click();
+                await page.locator('[data-plan=edit]').click();
+                await page.locator('#composer .remove').click();
+                await page.locator('#decision [value=cancel]').click();
+                assert.equal(await page.locator('#composer [name=name]').inputValue(),'Dusk');
+                await page.locator('#composer footer [data-plan=close]').click();
+                assert.equal(routines.length,1);
                 assert.equal(calls.length,1);
                 assert.deepEqual(errors,[]);
                 await page.close();
