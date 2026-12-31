@@ -491,3 +491,24 @@ header.ha-row{justify-content:space-between;padding-bottom:8px;border-bottom:1px
  .ha-keys{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
  .ha-keys .key{white-space:normal;text-align:left;height:auto;overflow-wrap:anywhere}
 }
+
+/* Service health and command outcomes */
+.ha-issue summary{position:relative;padding-right:48px}
+.ha-issue summary b{position:absolute;right:0;top:14px}
+.ha-issue summary strong{font-weight:500}
+.ha-meter{display:block;height:3px;background:var(--recess);border-radius:3px;margin:9px -48px 0 15px;overflow:hidden}
+.ha-meter i{display:block;height:100%;background:var(--bronze);min-width:3px;border-radius:3px}
+.ha-hint{font-size:13px;color:var(--ink2);padding-bottom:14px}
+.activity .sh{align-items:center;flex-wrap:wrap}
+.activity .sh h2{margin-right:auto}
+.activity-row{display:grid;grid-template-columns:110px minmax(0,1fr) minmax(100px,18%) 128px;gap:12px;align-items:baseline;padding:12px 0;border-top:1px solid var(--line);font-size:12px;overflow-wrap:anywhere}
+.activity-row time{color:var(--ink2)}
+.activity-row small:last-child{text-align:right}
+@media(max-width:720px){
+ .activity .sh h2{width:100%}
+ .activity-row{grid-template-columns:1fr auto;gap:6px}
+ .activity-row .audit-cmd{grid-column:1/-1;grid-row:1}
+ .activity-row small:last-child{grid-area:2/2}
+ .activity-row small:nth-child(3){grid-column:1/-1}
+ .ha-issue summary small{display:block;margin-left:15px}
+}

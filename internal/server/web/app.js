@@ -468,11 +468,24 @@
   }
 
   function haSystems() {
-    return `<header class="sh"><h2>Home Assistant</h2><span class="sub">${haStale()?'Stale':esc(haTime(ha.at))}</span></header>
-      ${ha.registry_stale?'<p class="ha-warn">Registry unavailable. Room and integration labels may be out of date.</p>':''}
-      ${ha.incidents.map(i => `<details class="ha-issue"><summary>${esc(haLabel(i.integration))} <small>${esc(haLabel(i.entry_state || ''))}</small><b class="num">${i.affected.length}</b></summary>
-        ${i.affected.map(d => `<div class="ha-row"><span class="ha-name">${esc(haName(d))}<small>${esc(d.entity_id)}</small></span>
-          <small>${esc(haLabel(d.state))}${d.last_changed ? ' · ' + esc(new Date(d.last_changed).toLocaleString()) : ''}</small></div>`).join('')}</details>`).join('') || '<p>No unavailable, unknown or missing entities.</p>'}`;
+    const labels = { unifiprotect: 'UniFi Protect', webostv: 'LG webOS TV', cast: 'Google Cast', mobile_app: 'Mobile App' };
+    const total = ha.incidents.reduce((n, i) => n + i.affected.length, 0);
+    return `<header class="sh"><div><h2>Home Assistant</h2>
+      <small>${total ? total + ' affected entities across ' + ha.incidents.length + ' groups' : 'No reported issues'}</small></div>
+      <span class="sub">${haStale() ? 'Stale' : esc(haTime(ha.at))}</span></header>
+      ${ha.registry_stale ? '<p class="ha-warn">Registry unavailable. Room and integration labels may be out of date.</p>' : ''}
+      ${ha.incidents.map(i => {
+        const retry = i.entry_state === 'setup_retry';
+        const status = retry ? 'Retrying setup' : i.entry_state === 'loaded' ? 'Integration loaded' : haLabel(i.entry_state || '');
+        return `<details class="ha-issue"><summary data-key="${esc(i.integration + '/' + i.entry_state)}">
+          <strong>${esc(labels[i.integration] || haLabel(i.integration))}</strong>
+          <small class="${retry ? 'ha-warn' : ''}">${esc(status)}</small>
+          <b class="num">${i.affected.length}</b>
+          <span class="ha-meter" aria-hidden="true"><i style="width:${100*i.affected.length/total}%"></i></span></summary>
+          ${retry ? '<p class="ha-hint">Home Assistant is retrying this integration. Check its connection before troubleshooting individual devices.</p>' : ''}
+          ${i.affected.map(d => `<div class="ha-row"><span class="ha-name">${esc(haName(d))}<small>${esc(d.entity_id)}</small></span>
+            <small>${esc(haLabel(d.state))}${d.last_changed ? ' · ' + esc(new Date(d.last_changed).toLocaleString()) : ''}</small></div>`).join('')}</details>`;
+      }).join('')}`;
   }
 
   function renderHA() {
@@ -482,11 +495,11 @@
     el.hidden = false;
     const html = state.view === 'overview' ? haOverview() : state.view === 'systems' ? haSystems() :
       haRoomCards(true) || (state.rooms.length ? '' : '<p class="empty-note">No matching rooms.</p>');
-    const open = [...el.querySelectorAll('details[open]')].map(d => d.querySelector('summary').firstChild.textContent);
+    const open = [...el.querySelectorAll('details[open]')].map(d => d.querySelector('summary').dataset.key || d.querySelector('summary').textContent);
     const focus = el.contains(document.activeElement) ? document.activeElement.dataset.a : '';
     const top = window.scrollY;
     el.innerHTML = html;
-    for (const d of el.querySelectorAll('details')) d.open = open.includes(d.querySelector('summary').firstChild.textContent);
+    for (const d of el.querySelectorAll('details')) d.open = open.includes(d.querySelector('summary').dataset.key || d.querySelector('summary').textContent);
     if (focus) el.querySelector(`[data-a="${CSS.escape(focus)}"]`)?.focus({preventScroll:true});
     if (open.length) window.scrollTo(0,top);
   }
@@ -1425,41 +1438,40 @@
       <div class="sp-grid">${state.speakers.map(sp => slider('wiim-vol', sp.slug, sp.name, sp.status?.volume ?? 0, 'vol')).join('')}</div>
     </section>` : '';
 
-    const auditCard = `<section class="card">
-      <header class="sh">
-        <div class="sh-left"><h2>Recent Commands</h2></div>
-        <span class="sub"><button class="btn sm" data-a="load-audit">Refresh</button></span>
+    const entries = (state.auditEntries || []).filter(e => (e.phase === 'intent') === !!state.showIntents);
+    const auditCard = `<section class="card activity">
+      <header class="sh"><h2>Recent commands</h2>
+        <div class="seg"><button data-a="audit-mode|results" aria-pressed="${!state.showIntents}" class="${state.showIntents?'':'on'}">Results</button>
+        <button data-a="audit-mode|intent" aria-pressed="${!!state.showIntents}" class="${state.showIntents?'on':''}">Intent</button></div>
+        <button class="btn sm" data-a="load-audit">Refresh</button>
       </header>
-      ${state.auditEntries == null
-        ? `<p class="empty-note">Loading audit log…</p>`
-        : state.auditEntries.length === 0
-          ? `<p class="empty-note">No recent commands.</p>`
-          : `<table class="audit-table">${state.auditEntries.slice(0, 20).map(e => {
-              const t = e.ts ? new Date(e.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
-              const cmd = [e.service, ...(e.args || [])].filter(Boolean).join(' ');
-              return `<tr>
-                <td class="num" style="white-space:nowrap;color:var(--ink2)">${esc(t)}</td>
-                <td style="white-space:nowrap;color:var(--ink2)">${esc(e.source || 'cli')}</td>
-                <td class="audit-cmd"><i class="dot ${e.ok ? '' : 'err'}"></i>hctl ${esc(cmd)}${e.error ? `<span class="audit-err">${esc(e.error)}</span>` : ''}</td>
-                <td class="num" style="text-align:right;color:var(--ink2);white-space:nowrap">${e.duration_ms ? e.duration_ms + 'ms' : ''}</td>
-              </tr>`;
-            }).join('')}</table>`}
+      ${state.showIntents ? '<p class="ha-hint">Requests logged before dispatch. See Results for command outcomes.</p>' : ''}
+      ${state.auditEntries == null ? '<p class="empty-note">Loading activity…</p>' :
+        !entries.length ? '<p class="empty-note">No matching activity.</p>' :
+        entries.slice(0,20).map(e => {
+          const cmd = [e.service, ...(e.args || [])].filter(Boolean).join(' ');
+          const source = (e.source || 'cli').replace(/:ts:.+$/, ' · Tailscale');
+          const label = e.phase === 'intent' ? 'Requested' : e.ok ? 'OK' : 'Failed';
+          return `<div class="activity-row"><time class="num" title="${esc(e.ts)}">${esc(haTime(e.ts))}</time>
+            <span class="audit-cmd">hctl ${esc(cmd)}${e.error ? `<span class="audit-err">${esc(e.error)}</span>` : ''}</span>
+            <small>${esc(source)}</small>
+            <small><i class="dot ${e.phase === 'intent' ? 'heat' : e.ok ? '' : 'err'}"></i>${label}${e.duration_ms ? ' · '+e.duration_ms+' ms' : ''}</small></div>`;
+        }).join('')}
     </section>`;
-
     el.innerHTML = `
       <div class="subhead">
         <div>
           <span class="lbl">Whole-House Telemetry</span>
           <h1>Systems</h1>
-          <p class="lede">Climate analysis, automations, HVAC zones, network, security, speakers, and recent commands across ${esc(state.info?.house_name || 'the house')}</p>
+          <p class="lede">Connected services and recent activity for ${esc(state.info?.house_name || 'the house')}</p>
         </div>
       </div>
       <div class="sys-grid">
         <section id="ha-systems" class="card" hidden></section>
         ${zones.length ? `<section class="card" id="sys-climate-graph" style="--acc:var(--slate)"></section>` : ''}
-        ${rulesCard}
-        ${unifiCard}
-        ${adtCard}
+        ${rulesList.length ? rulesCard : ''}
+        ${state.unifi || state.inv?.unifi?.configured ? unifiCard : ''}
+        ${state.adt || state.inv?.adt?.configured ? adtCard : ''}
         ${awairCard}
         ${avrCard}
         ${climateCard}
@@ -1474,6 +1486,7 @@
   const CHART_COLORS = ['var(--bronze)', 'var(--slate)', 'var(--sage)', '#A3769D'];
 
   async function loadMessanaHistory(forceRefresh = false) {
+    if (!state.inv?.messana?.configured || !state.climate?.zones?.length) return;
     const mg = state.mGraph;
     mg.loading = true;
     renderMessanaGraphCard();
@@ -1927,8 +1940,8 @@
 
   async function loadAudit() {
     try {
-      const data = await apiJSON('/api/audit?limit=25');
-      state.auditEntries = data.entries || [];
+      const data = await apiJSON('/api/audit?limit=100');
+      state.auditEntries = (data.entries || []).reverse();
       if (state.view === 'systems') rSystemsView();
     } catch {}
   }
@@ -2241,6 +2254,7 @@
     view(v) { setView(v); },
     rfloor(f) { state.roomFloor = f; state.roomQuery = ''; rRoomsView(); },
     'sync-lights'() { hydrateLights(); },
+    'audit-mode'(mode) { state.showIntents = mode === 'intent'; rSystemsView(); },
     'load-audit'() { loadAudit(); },
     'load-timeline'() { loadTimeline(); },
     mgraph(zSlug) {
