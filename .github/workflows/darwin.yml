@@ -1,0 +1,31 @@
+name: Package hctl for Apple Silicon
+on:
+  push:
+    branches: [package/darwin-arm64]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 266029a78822efe83d3d7bbf3366ce22eddf37a8
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build and checksum
+        run: |
+          set -eu
+          test "$(uname -m)" = arm64
+          bash bin/build
+          cd dist
+          shasum -a 256 hctl > hctl.sha256
+          cat hctl.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hctl-darwin-arm64
+          path: dist/hctl*
+          if-no-files-found: error
+          retention-days: 7
