@@ -186,6 +186,7 @@
   }
 
   function showAuth(msg = '') {
+    $('#decision').close('cancel');
     $('#composer').close();
     ['#view-overview', '#view-rooms', '#view-cameras', '#view-systems', '#view-scenes', '#view-schedules'].forEach(s => $(s).hidden = true);
     $('#auth-card').hidden = false;
@@ -478,13 +479,16 @@
       ${ha.registry_stale ? '<p class="ha-warn">Registry unavailable. Room and integration labels may be out of date.</p>' : ''}
       ${ha.incidents.map(i => {
         const retry = i.entry_state === 'setup_retry';
-        const status = retry ? 'Retrying setup' : i.entry_state === 'loaded' ? 'Integration loaded' : haLabel(i.entry_state || '');
-        return `<details class="ha-issue"><summary data-key="${esc(i.integration + '/' + i.entry_state)}">
+        const problems = {invalid_json:'Invalid JSON response', connection:'Communication failed', authentication:'Sign-in failed'};
+        const status = retry ? (problems[i.problem] || 'Setup incomplete')+' · HA retries automatically' :
+          i.entry_state === 'loaded' ? 'Integration loaded' : haLabel(i.entry_state || '');
+        return `<details class="ha-issue"><summary data-key="${esc(i.integration + '/' + i.entry_state + '/' + (i.problem || ''))}">
           <strong>${esc(labels[i.integration] || haLabel(i.integration))}</strong>
           <small class="${retry ? 'ha-warn' : ''}">${esc(status)}</small>
           <b class="num">${i.affected.length}</b>
           <span class="ha-meter" aria-hidden="true"><i style="width:${100*i.affected.length/total}%"></i></span></summary>
-          ${retry ? '<p class="ha-hint">Home Assistant is retrying this integration. Check its connection before troubleshooting individual devices.</p>' : ''}
+          ${retry ? '<p class="ha-hint">Home Assistant will try again. The count shows affected entities, not attempts.</p>' : ''}
+          ${i.link ? `<a href="${esc(i.link)}" class="ha-link" target="_blank" rel="noopener noreferrer">Manage in Home Assistant ↗</a>` : ''}
           ${i.affected.map(d => `<div class="ha-row"><span class="ha-name">${esc(haName(d))}<small>${esc(d.entity_id)}</small></span>
             <small>${esc(haLabel(d.state))}${d.last_changed ? ' · ' + esc(new Date(d.last_changed).toLocaleString()) : ''}</small></div>`).join('')}</details>`;
       }).join('')}`;
@@ -545,7 +549,14 @@
     const service = {cover:'garage',lock:'locks'}[haDomain(d)] || 'ha';
     if (service !== 'ha' || action === 'run') {
       const msg = action === 'run' ? 'This can operate multiple devices, including doors.' : 'Check that the area is clear.';
-      if (!confirm(`${haLabel(action)} ${haName(d)}?\n${id} · ${d.state}\n\n${msg}`) || haStale()) return;
+      const accepted = await planner.ask({heading:haName(d), detail:msg,
+        note:`${id} · ${haLabel(d.state)}`, action:haLabel(action), icon:action === 'run' ? 'run' : haDomain(d)});
+      if (!accepted) return;
+      const latest = ha?.devices.find(x => x.entity_id === id);
+      if (haStale() || !latest?.actions?.includes(action) || latest.state !== d.state || haPending.has(id)) {
+        toast('Device state changed. Check it before trying again.',true);
+        return;
+      }
     }
     const args = [service,action,id];
     if (service !== 'ha') args.push('--confirm');
@@ -2331,7 +2342,7 @@
       }
     },
     async 'capture-routine'() {
-      const name = window.prompt('Save current active lights as routine name (e.g. Movie Night):');
+      const name = await planner.ask({heading:'Capture lighting', detail:'Save the current lights as a routine.', action:'Save routine', input:true, icon:'light'});
       if (!name || !name.trim()) return;
       try {
         const res = await apiJSON('/api/routines/capture', {
@@ -2357,7 +2368,7 @@
       } catch (e) { toast(e.message, true); }
     },
     async 'rule-test'(rSlug) {
-      if (!confirm('Run this rule now? Its actions will control real devices.')) return;
+      if (!await planner.ask({heading:'Run rule now?',detail:'This will control real devices.',note:rSlug,action:'Run rule'})) return;
       try {
         const res = await apiJSON('/api/rules/test', {
           method: 'POST',

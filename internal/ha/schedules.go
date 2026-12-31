@@ -53,6 +53,14 @@ func getJSON(ctx context.Context, c client, path string, dst any) error {
 	return json.NewDecoder(io.LimitReader(body, 4<<20)).Decode(dst)
 }
 
+func uiOrigin() string {
+	u, err := url.Parse(os.Getenv("HCTL_HA_UI_URL"))
+	if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
+}
+
 var configKey = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 var simpleWord = regexp.MustCompile(`^[a-z_]+$`)
 
@@ -271,7 +279,7 @@ func (c client) agenda(ctx context.Context) (Agenda, error) {
 	if tok, err := dec.Token(); err != nil || tok != json.Delim(']') {
 		return result, errors.New("incomplete automation list")
 	}
-	ui, _ := url.Parse(os.Getenv("HCTL_HA_UI_URL"))
+	origin := uiOrigin()
 	// Limit concurrent reads. Missing YAML-only definitions remain visible.
 	jobs := make(chan *Automation)
 	var wg sync.WaitGroup
@@ -288,8 +296,8 @@ func (c client) agenda(ctx context.Context) (Agenda, error) {
 					continue
 				}
 				a.project(def, sun)
-				if ui != nil && ui.Host != "" && ui.User == nil && (ui.Scheme == "https" || ui.Scheme == "http") {
-					a.Link = ui.Scheme + "://" + ui.Host + "/config/automation/edit/" + a.configID
+				if origin != "" {
+					a.Link = origin + "/config/automation/edit/" + a.configID
 				}
 			}
 		}()

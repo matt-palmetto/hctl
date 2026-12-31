@@ -49,8 +49,8 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
         const sun = ['sunrise','sunset'].includes(t.kind);
         const actions = item.actions || [];
         const access = actions.some(a => /^(lock|cover|alarm_control_panel)\./.test(a));
-        const icon = access ? (actions.some(a => a.startsWith('cover.')) ? 'cover' : 'lock') :
-          actions.some(a => a.startsWith('media_player.')) ? 'media_player' : item.slug || actions.some(a => a.startsWith('light.')) ? 'light' : 'run';
+        const icon = access ? (actions.some(a => a.startsWith('lock.')) ? 'lock' : 'cover') :
+          actions.some(a => a.startsWith('media_player.')) ? 'media_player' : actions.some(a => /^(light|switch)\./.test(a)) ? 'light' : 'run';
         const offset = t.offset ? ` ${t.offset > 0 ? '+' : '−'}${Math.abs(t.offset)/60}m` : '';
         const label = sun ? title(t.kind)+offset : t.kind === 'time' ? '' : title(t.kind);
         return {item, t, access, icon, label, timed:sun || t.kind === 'time'};
@@ -59,7 +59,8 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
   function actionLabel(a) {
     const [service, ...rest] = a.split(' ');
     if (!service.includes('.')) return a;
-    const action = title(service.split('.')[1]);
+    const verbs = {'cover.open_cover':'Open', 'cover.close_cover':'Close', 'script.turn_on':'Run script', 'scene.turn_on':'Set scene'};
+    const action = verbs[service] || title(service.split('.')[1]);
     return rest.length ? action+' · '+rest.join(' ').split(', ').map(friendly).join(', ') : action;
   }
   function row(e, zone, past) {
@@ -85,6 +86,70 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
           <button class="btn sm" data-plan="delete-rule" data-id="${esc(r.slug)}">Delete</button>` : ''}
       </div></details>`;
   }
+  let layout = 'timeline', selectedCluster = '';
+  const fraction = time => {
+    const [h,m,s] = time.split(':').map(Number);
+    return (h*3600+m*60+(s || 0))/86400;
+  };
+  function timeline(rows, now, next, nextDay) {
+    const lanes = [
+      {name:'Access', icon:'lock', items:[]},
+      {name:'Lighting', icon:'light', items:[]},
+      {name:'Scenes', icon:'run', items:[]},
+      {name:'Media', icon:'media_player', items:[]},
+    ];
+    const compact = calendar.clientWidth <= 760;
+    const width = Math.max(1,calendar.clientWidth-(compact?88:210));
+    for (const e of rows) {
+      if (!e.at) continue;
+      const lane = lanes[e.access ? 0 : e.icon === 'light' ? 1 : e.icon === 'media_player' ? 3 : 2];
+      const x = fraction(e.at);
+      const last = lane.items.at(-1);
+      // Group labels by available pixels. Individual ticks stay at exact times.
+      if (last && (x-last.x)*width < (compact ? 44 : 84)) last.events.push(e);
+      else lane.items.push({x,events:[e],id:lane.name+'-'+e.at});
+    }
+    const active = lanes.flatMap(l => l.items).find(g => g.id === selectedCluster);
+    const cursor = fraction(now)*100;
+    const names = compact ? ['12a','6a','12p','6p','12a'] : ['12 AM','3 AM','6 AM','9 AM','Noon','3 PM','6 PM','9 PM','12 AM'];
+    function pin(g) {
+      const e = g.events[0];
+      const caption = g.events.map(e => clock(e.at)+' · '+(e.item.name || e.item.entity_id)).join('\n');
+      const aria = esc(caption);
+      return `<button data-plan="cluster" data-id="${g.id}" aria-pressed="${active === g}" class="time-pin"
+          title="${aria}" aria-label="${aria}" style="left:${g.x*100}%" ${g.events.every(e => !e.item.enabled)?'data-paused':''}>
+          ${haIcon(e.icon,e.item.actions?.some(a => a.startsWith('lock.unlock')))}
+          ${g.events.length>1?`<b>${g.events.length}</b>`:''}
+          <span>${clock(e.at.slice(0,5))}</span></button>`;
+    }
+    const chart = `<section class="day-chart" aria-label="24 hour timeline">
+      <div class="sky-banner">
+        <div><span class="lbl">${next ? 'Next timed trigger' : 'Daily timeline'}</span>
+        <h2>${next ? esc(next.item.name || next.item.entity_id) : count(rows.length,'trigger')}</h2>
+        ${next ? `<small>${nextDay} · ${clock(next.at)}${next.item.conditional?' · Conditional':''}</small>` : ''}</div>
+        <svg aria-hidden="true" viewBox="0 0 640 140" fill="none">
+          <circle cx="420" cy="97" r="84" stroke="#ffe7bc" stroke-width="5" stroke-dasharray="1 6" opacity=".6"/>
+          <circle cx="420" cy="97" r="69" stroke="#ffe7bc" opacity=".32"/>
+          <circle cx="420" cy="97" r="40" fill="#ffdcaa"/>
+          <path fill="#754533" d="M0 92Q140 37 308 81T522 63T670 59V150H0Z"/>
+          <path fill="#402d2d" d="M0 140Q190 111 263 82T476 99T650 59V150H0Z"/>
+          <path fill="#241d20" d="M0 92Q88 63 276 111T534 98T650 118V150H0Z"/>
+        </svg>
+      </div>
+      <div class="chart-plot">
+        <div class="axis">${names.map(n => `<span>${n}</span>`).join('')}</div>
+        ${lanes.filter(l => l.items.length).map(l => `<div class="time-lane" data-lane="${l.name}">
+          <div class="lane-label">${haIcon(l.icon)}<span>${l.name}</span></div>
+          <div class="lane-track">${l.items.map(g => g.events.map(e => `<i style="left:${fraction(e.at)*100}%"></i>`).join('')+pin(g)).join('')}</div>
+        </div>`).join('')}
+        ${!selectedDay ? `<div class="now-line" style="left:${cursor}%"><span>${clock(now.slice(0,5))}</span></div>` : ''}
+      </div>
+      ${rows.some(e => !e.at) ? '<small class="untimed">Triggers without a precise time are listed below.</small>' : ''}
+    </section>`;
+    return {chart, active};
+  }
+
+
   function drawAgenda() {
     if (state.view !== 'schedules') return;
     const zone = agenda?.zone || hubOffset(hub);
@@ -111,6 +176,10 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
     const groups = {time:day.rows, access:[...day.rows,...triggers].filter(e => e.access), events:triggers};
     const labels = {time:'Schedule', access:'Access', events:'Events'};
     const rows = groups[filter];
+    const nextDay = nextIndex < 1 ? 'Today' : nextIndex === 1 ? 'Tomorrow' : title(week[nextIndex].weekday);
+    const {chart, active} = layout === 'timeline' && filter !== 'events' && rows.some(e => e.at)
+      ? timeline(rows,now,next,nextDay) : {};
+    const visible = active?.events || rows;
     const hubZone = hubOffset(hub);
     const zoneNote = hubZone && agenda && local(Date.now(),hubZone).join() !== local(Date.now(),zone).join()
       ? `<p role="alert">Hub rules use hub time (UTC${esc(hubZone)}). Home Assistant uses ${esc(zone)}.</p>` : '';
@@ -119,25 +188,18 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
       ${zoneNote}
       ${!agenda && state.inv?.ha?.configured ? '<p role="alert">Home Assistant schedules unavailable. Refresh to retry.</p>' : ''}
       ${!hub ? '<p role="alert">Hub rules unavailable.</p>' : ''}
-      ${next ? `<button class="horizon" data-plan="day" data-id="${nextIndex}">
-        <span class="lbl">Next timed trigger · ${nextIndex ? nextIndex === 1 ? 'Tomorrow' : title(week[nextIndex].weekday) : 'Today'}</span>
-        <strong>${esc(next.item.name || next.item.entity_id)}</strong>
-        <span class="num">${clock(next.at)} · ${next.item.slug ? 'hctl' : 'Home Assistant'}${next.item.conditional ? ' · Conditional' : ''}</span>
-        <svg viewBox="0 0 520 170" fill="none" aria-hidden="true">
-          <circle cx="319" cy="113" r="89" stroke="currentColor" stroke-dasharray="1 5" stroke-width="5"/>
-          <circle cx="319" cy="113" r="70" stroke="currentColor" opacity=".4"/>
-          <circle cx="319" cy="113" r="45" fill="#ffd4a1"/>
-          <path d="M0 153Q148 51 289 110T530 51V177H0" fill="#623e34"/>
-          <path d="M-10 83Q151 193 354 108T560 128V177H0" fill="#392928"/>
-          <path d="M-10 124Q132 77 290 135T546 103V177H0" fill="#241e1d"/>
-        </svg></button>` : ''}
       <div class="plan-days" aria-label="Week">${week.map((d,i) =>
         `<button data-plan="day" data-id="${i}" aria-pressed="${selectedDay === i && filter !== 'events'}" aria-label="${d.label}">
           ${i ? title(d.weekday) : 'Today'}<b>${d.date}</b><i>${d.rows.filter(e => e.item.enabled).slice(0,6).map(() => '<em></em>').join('')}</i></button>`).join('')}</div>
       <div class="plan-bar"><h2>${filter === 'events' ? 'Event triggers' : day.label}</h2>
+        <div class="seg layout-toggle" aria-label="Schedule view">
+          ${['timeline','list'].map(k => `<button data-plan="layout" data-id="${k}" aria-pressed="${layout===k}" class="${layout===k?'on':''}">${title(k)}</button>`).join('')}
+        </div>
         <div class="seg">${Object.entries(groups).map(([k,g]) => `<button data-plan="filter" data-id="${k}" class="${filter === k ? 'on' : ''}" aria-pressed="${filter === k}">${labels[k]} <small>${g.length}</small></button>`).join('')}</div>
       </div>
-      <div class="plan-list">${rows.map(e => row(e,zone,!selectedDay && e.at && e.at < now)).join('') ||
+      ${chart || ''}
+      ${active ? `<div class="plan-bar"><h3>${count(visible.length,'trigger')} selected</h3><button class="btn sm" data-plan="cluster" data-id="">Show all</button></div>` : ''}
+      <div class="plan-list">${visible.map(e => row(e,zone,!selectedDay && e.at && e.at < now)).join('') ||
         '<p class="empty-note">No matching triggers.</p>'}</div>
       <footer class="plan-bar"><small>${agenda ? 'Home Assistant · Updated '+clock(local(agenda.at, zone)[1]) : ''}</small>
         <button class="btn sm" data-plan="refresh">Refresh</button></footer>`;
@@ -156,34 +218,95 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
     drawAgenda();
   }
 
+  let currentScene, scriptTab = false, scriptQuery = '', libraryHTML;
+  function sceneStage(scene, saved) {
+    const entries = scene ? [...targets(scene)] : [];
+    const levels = entries.map(([,v]) => v === 'off' ? 0 : v === 'on' ? 100 : parseInt(v));
+    const light = levels.length ? Math.max(...levels)/100 : 0.7;
+    const unavailable = haStale() || entries.some(([id]) => !devices().some(d => d.entity_id === id));
+    const id = esc(scene?.slug);
+    return `${saved.length>1 ? `<div class="scene-picker">${saved.map(r =>
+      `<button data-plan="select-scene" data-id="${esc(r.slug)}" aria-pressed="${scene===r}">${esc(r.name)}</button>`).join('')}</div>` : ''}
+      <article class="scene-tile" style="--level:${light}">
+        <img class="scene-art" src="/room.svg" alt="">
+        <div class="scene-focus">
+          <span class="lbl">${scene ? 'Scene preview · '+count(entries.length,'device') : 'Lighting & outlets'}</span>
+          <h2>${scene ? esc(scene.name) : 'Save the mood'}</h2>
+          ${scene ? `<div class="saved-levels">${entries.map(([id,v],i) =>
+            `<span><i style="--fill:${levels[i]}%"></i>${esc(friendly(id))} <b>${esc(title(v))}</b></span>`).join('')}</div>` :
+            '<p>Choose a room below to capture its lighting, or start with a blank scene.</p>'}
+          <div class="stage-controls">
+            ${scene ? `<button class="btn" data-plan="run" data-id="${id}" ${unavailable || state.runningRoutine ? 'disabled' : ''}>${haIcon('run')}${state.runningRoutine===scene.slug?'Running…':'Run scene'}</button>
+            <button class="btn" data-plan="edit" data-id="${id}">Edit</button>
+            <button class="btn" data-plan="schedule" data-id="${id}" ${unavailable?'disabled':''}>Schedule</button>` :
+            `<button class="btn" data-plan="capture" ${unavailable?'disabled':''}>+ New scene</button>`}
+          </div>
+          ${scene && unavailable ? '<small>Waiting for all devices to be available.</small>' : ''}
+        </div>
+      </article>`;
+  }
+
+  function captureRooms(list) {
+    const rooms = new Map();
+    for (const d of list) {
+      if (!rooms.has(area(d))) rooms.set(area(d),[]);
+      rooms.get(area(d)).push(d);
+    }
+    return `<div class="plan-bar"><h2>Capture a room</h2><small>Start with the current levels</small></div>
+      <div class="scene-rooms">${[...rooms].map(([room,members]) => {
+        const on = members.filter(d => d.state === 'on').length;
+        const rings = members.map((d,i) => {
+          const y = 30-(d.state==='off' ? 4 : d.brightness ? Math.max(6,d.brightness/10) : 25);
+          return `<rect x="${i*9}" y="${y}" width="5" height="${30-y}" rx="2.5" opacity="${d.state==='on'?1:0.38}"/>`;
+        }).join('');
+        return `<button data-plan="capture" data-room="${esc(room)}" ${haStale()?'disabled':''}>
+          <svg aria-hidden="true" width="64" height="30" viewBox="0 0 ${Math.max(members.length*9,64)} 30" fill="currentColor">${rings}</svg>
+          <span>${esc(room)}</span><small>${on ? on+' of '+members.length+' on' : count(members.length,'device')+' · Off'}</small>
+          <b aria-hidden="true">+</b></button>`;
+      }).join('') || '<small>No controllable lights or switches available.</small>'}</div>`;
+  }
+
+  function filterScripts() {
+    let matches = 0;
+    for (const b of library.querySelectorAll('.script-list button')) {
+      b.hidden = !b.textContent.toLowerCase().includes(scriptQuery.trim().toLowerCase());
+      if (!b.hidden) matches++;
+    }
+    library.querySelector('.script-empty').hidden = !!matches;
+  }
+
   function updateScenes() {
     if (state.view !== 'scenes' || !document.querySelector('#auth-card').hidden || dialog.open) return;
-    const saved = scenes(), rooms = [...new Set(devices().map(area))];
+    const saved = scenes(), list = devices();
+    const scene = saved.find(r => r.slug === currentScene) || saved[0];
     const scripts = haDevices('scene','script').filter(d => d.actions?.includes('run'));
-    const html = `<header class="subhead"><div><span class="lbl">Lighting & outlets</span><h1>Scenes</h1></div>
-      <button class="btn primary" data-plan="capture" ${haStale() || !rooms.length ? 'disabled' : ''}>+ New scene</button></header>
-      <div class="scene-grid">${saved.map(r => `<article class="scene-tile">
-        <span class="lbl">${count(targets(r).size,'device')}</span>
-        <h2>${esc(r.name)}</h2>
-        <p>${[...targets(r)].map(([id,v]) => `<span>${esc(friendly(id))} <b>${esc(v)}</b></span>`).join('')}</p>
-        <div><button class="btn primary" data-plan="run" data-id="${esc(r.slug)}" ${haStale() || state.runningRoutine ? 'disabled' : ''}>Run</button>
-        <button class="btn" data-plan="edit" data-id="${esc(r.slug)}">Edit</button>
-        <button class="btn" data-plan="schedule" data-id="${esc(r.slug)}">Schedule</button></div>
-      </article>`).join('')}</div>
-      <div class="plan-bar"><h2>Capture a room</h2></div>
-      <p class="lede">Start with the current levels. Saving leaves the room as it is.</p>
-      <div class="scene-rooms">${rooms.map(room => `<button data-plan="capture" data-room="${esc(room)}" ${haStale()?'disabled':''}>
-        ${haIcon('light')}<span>${esc(room)}<small>${count(devices().filter(d => area(d) === room).length,'device')}</small></span>+</button>`).join('') ||
-        '<small>No controllable lights or switches available.</small>'}</div>
-      ${scripts.length ? `<div class="plan-bar"><h2>Home Assistant</h2></div><div class="ha-keys">
-        ${scripts.map(d => `<button class="key" data-a="ha|run|${esc(d.entity_id)}" ${haStale() || ['on','unavailable','missing'].includes(d.state)?'disabled':''}>${haIcon('run')}${esc(haName(d))}</button>`).join('')}
-      </div>` : ''}`;
-    if (html !== libraryHTML) {
-      library.innerHTML = html;
-      libraryHTML = html;
+    const browse = scriptTab && scripts.length;
+    const html = `<header class="subhead"><div><span class="lbl">Lighting & routines</span><h1>Scenes</h1></div>
+      <div class="seg scene-source">
+        <button data-plan="library" aria-pressed="${!browse}" class="${!browse?'on':''}">My scenes <small>${saved.length}</small></button>
+        ${scripts.length ? `<button data-plan="scripts" aria-pressed="${!!browse}" class="${browse?'on':''}">Home Assistant <small>${scripts.length}</small></button>` : ''}
+      </div>
+      ${saved.length || browse ? `<button class="btn primary" data-plan="capture" ${haStale() || !list.length ? 'disabled' : ''}>+ New scene</button>` : ''}
+      </header>
+      ${browse ? `<input type="search" id="script-query" aria-label="Search scripts and scenes" placeholder="Search scripts and scenes">
+        <div class="script-list">${scripts.map(d => `<button data-a="ha|run|${esc(d.entity_id)}" ${haStale() || ['on','unavailable','missing'].includes(d.state)?'disabled':''}>
+          ${haIcon('run')}<span>${esc(haName(d))}</span><small>${esc(title(d.entity_id.split('.')[0]))}</small></button>`).join('')}</div>
+          <p class="script-empty" hidden>No matches</p>` : sceneStage(scene,saved)+captureRooms(list)}`;
+    if (html === libraryHTML) return;
+    const prior = library.querySelector('#script-query');
+    const focused = prior && prior === document.activeElement;
+    library.innerHTML = libraryHTML = html;
+    if (browse) {
+      const input = library.querySelector('#script-query');
+      input.value = scriptQuery;
+      input.oninput = () => { scriptQuery = input.value; filterScripts(); };
+      filterScripts();
+      if (focused) {
+        input.focus({preventScroll:true});
+        input.setSelectionRange(prior.selectionStart,prior.selectionEnd);
+      }
     }
   }
-  let libraryHTML;
   function compose(heading, body, submit, save, extra = '') {
     dialog.innerHTML = `<form>
       <header><h2 id="composer-title">${heading}</h2><button type="button" data-plan="close" aria-label="Close">×</button></header>
@@ -206,12 +329,14 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
   const nameField = (name, locked = false) => `<label class="plan-field">Name<input maxlength="80" name="name" required
     value="${esc(name)}" placeholder="Evening glow" ${locked?'readonly':'autofocus'}></label>`;
 
-  async function reloadLibrary(message) {
+  async function reloadLibrary(message, name) {
     dialog.close();
     try {
       const result = await apiJSON('/api/routines');
       state.routines = result.routines || [];
       state.revisions = result.revisions || {};
+      scriptTab = false;
+      currentScene = scenes().find(r => r.name === name)?.slug;
       setView('scenes');
       rHeader();
       updateScenes();
@@ -250,7 +375,7 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
         if (haStale()) throw new Error('Current state unavailable.');
         const steps = [['ha','apply', ...[...picked].map(([id,value]) => id+'='+value)]];
         await post('/api/routines',{name:data.get('name'),steps},editing ? match(r) : create);
-        await reloadLibrary('Scene saved');
+        await reloadLibrary('Scene saved',data.get('name').trim());
         if (scheduleAfter) {
           const saved = scenes().find(scene => scene.name === data.get('name').trim());
           if (saved) await schedule(saved.slug);
@@ -286,13 +411,62 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
     if (editing) {
       dialog.querySelector('.copy').onclick = () => editScene(r,null,true);
       dialog.querySelector('.remove').onclick = async () => {
-        if (busy || !confirm(`Delete “${r.name}”? Scheduled copies stay active.`)) return;
+        if (busy || !await ask({heading:`Delete “${r.name}”?`,detail:'Scheduled copies stay active.',action:'Delete scene',danger:true,icon:'light'})) return;
         try {
           await apiJSON('/api/routines?name='+encodeURIComponent(r.slug),{method:'DELETE',headers:match(r)});
           await reloadLibrary('Scene deleted');
         } catch (e) { dialog.querySelector('[role=alert]').textContent = e.message; }
       };
     }
+  }
+
+  // A separate, labelled sheet keeps the editor intact when an action is cancelled.
+  function ask({heading, detail, action, note = '', input = false, danger = false, icon = 'run'}) {
+    const sheet = document.querySelector('#decision');
+    if (sheet.open) return Promise.resolve(null);
+    sheet.innerHTML = `<form method="dialog">
+      <span class="decision-icon">${haIcon(icon)}</span>
+      <h2 id="decision-title">${esc(heading)}</h2>
+      <p>${esc(detail)}</p>
+      ${note ? `<small>${esc(note)}</small>` : ''}
+      ${input ? nameField('') : ''}
+      <footer><button class="btn" formnovalidate value="cancel" ${input?'':'autofocus'}>Cancel</button>
+        <button class="btn ${danger?'danger':'primary'}" value="proceed">${esc(action)}</button></footer>
+    </form>`;
+    sheet.returnValue = '';
+    return new Promise(resolve => {
+      sheet.onclose = () => {
+        const accepted = sheet.returnValue === 'proceed';
+        resolve(accepted ? (input ? sheet.querySelector('input').value : true) : null);
+      };
+      sheet.showModal();
+    });
+  }
+
+  const orderedDays = [...days.slice(1),'sun'];
+  function recurrence(repeat) {
+    const key = repeat.join('');
+    if (repeat.length === 7) return 'Every day';
+    if (key === 'montuewedthufri') return 'Weekdays';
+    if (key === 'satsun') return 'Weekends';
+    return repeat.map(title).join(', ');
+  }
+
+  function nextRun(rule, zone) {
+    const [today, now] = local(Date.now(),zone);
+    const date = new Date(today+'T12:00Z');
+    const at = rule.time+':00';
+    const seconds = t => t.split(':').reduce((total,n) => total*60 + Number(n),0);
+    const late = seconds(now)-seconds(at);
+    for (let i = 0; i <= 7; i++) {
+      if (rule.days.includes(days[date.getUTCDay()]) && (i || late < 180)) {
+        if (!i && late >= 0) return {label:'May run immediately', immediate:true};
+        const label = date.toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'});
+        return {label:i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : label};
+      }
+      date.setUTCDate(date.getUTCDate()+1);
+    }
+    return {label:'Choose a day'};
   }
 
   async function schedule(slug) {
@@ -302,33 +476,92 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
       return;
     }
     const rules = await apiJSON('/api/rules');
-    const list = scenes();
-    const opts = list.map(r => `<option value="${esc(r.slug)}" ${r.slug === slug ? 'selected':''}>${esc(r.name)}</option>`);
-    const zone = hubOffset(rules);
-    compose('New schedule', `${nameField('')}
-      <label class="plan-field">Scene<select name="scene">${opts.join('')}</select></label>
-      <label class="plan-field">Time on hub ${zone ? '· UTC'+esc(zone) : ''}<input required type="time" name="time" value="18:00"></label>
-      <span class="lbl">Repeat</span>
-      <div class="repeat-days">${[...days.slice(1),'sun'].map(day => `<label><input type="checkbox" name="days" value="${day}" checked><span>${title(day)}</span></label>`).join('')}</div>
-      <div class="preview"></div>
-      <p class="plan-help">hctl will run this copy while the hub is online. Later scene edits won’t change the schedule.</p>`,
-      'Enable schedule', async data => {
-        const days = data.getAll('days');
-        if (!days.length) throw new Error('Choose at least one day.');
-        const scene = list.find(r => r.slug === data.get('scene'));
-        const time = data.get('time');
-        const rule = {name:data.get('name'), enabled:true, trigger:'schedule', time, days, steps:scene.steps};
-        if (!confirm(`Enable “${rule.name}” at ${clock(time)} hub time on ${days.map(title).join(', ')}?\n\nA time within the last three minutes can trigger immediately.`)) return;
+    const list = scenes(), zone = hubOffset(rules);
+    const choice = list.find(r => r.slug === slug) || list[0];
+    const timeField = (label,value,min,max) => `<input inputmode="numeric" maxlength="2" required
+      name="${label}" aria-label="${title(label)}" value="${value}" data-min="${min}" data-max="${max}">`;
+    compose('New schedule', `<section class="schedule-fields">
+        ${nameField('')}
+        <label class="plan-field">Scene<select name="scene">${list.map(r => `<option value="${esc(r.slug)}" ${r===choice?'selected':''}>${esc(r.name)}</option>`).join('')}</select></label>
+        <div class="schedule-clock"><div><span class="lbl">Hub time</span><small>UTC${esc(zone)}</small></div>
+          <div>${timeField('hour','06',1,12)}<b>:</b>${timeField('minute','00',0,59)}</div>
+          <div class="period">${['AM','PM'].map(p => `<label><input type="radio" name="period" value="${p}" ${p==='PM'?'checked':''}><span>${p}</span></label>`).join('')}</div>
+        </div>
+        <div class="repeat-head">Repeat <div>${['Every day','Weekdays','Weekends'].map((s,i) => `<button type="button" data-repeat="${i}">${s}</button>`).join('')}</div></div>
+        <div class="repeat-days">${orderedDays.map(day => `<label><input type="checkbox" name="days" value="${day}" checked><span>${title(day)}</span></label>`).join('')}</div>
+        <p class="preview" aria-live="polite"></p>
+      </section><section class="schedule-check" hidden></section>`,
+      'Review schedule', async data => {
+        const {rule,scene} = read(data);
+        if (!rule.name || !rule.days.length || !rule.time) throw new Error('Enter a name, a valid time and at least one day.');
+        const next = nextRun(rule, zone);
+        if (review.hidden || (next.immediate && !reviewedImmediate)) {
+          reviewedImmediate = next.immediate;
+          review.innerHTML = `<div class="review-time">
+              <span class="lbl">${esc(rule.name)}</span><strong>${clock(rule.time)}</strong>
+              <span>${recurrence(rule.days)} · Hub time</span></div>
+            <div class="review-row">First run <b>${next.label}</b></div>
+            <div class="review-row">Scene <b>${esc(scene.name)}</b></div>
+            ${[...targets(scene)].map(([id,v]) => `<div class="review-row">${esc(friendly(id))}<b>${esc(title(v))}</b></div>`).join('')}
+            ${next.immediate ? '<p class="due-now">This time just passed. Enabling now can run the scene immediately.</p>' : ''}
+            <p class="plan-help">hctl runs these levels while the hub is online. Later edits to the scene won’t change this schedule.</p>`;
+          showStep(true);
+          return;
+        }
         await post('/api/rules',rule,create);
         dialog.close();
         filter = 'time';
+        selectedDay = 0;
+        selectedCluster = '';
         if (state.view !== 'schedules') setView('schedules'); else await loadAgenda();
         toast('Schedule enabled');
-      });
+      }, '<button class="btn" type="button" data-back hidden>Back</button>');
     const form = dialog.querySelector('form');
+    const review = form.querySelector('.schedule-check'), fields = form.querySelector('.schedule-fields');
+    const back = form.querySelector('[data-back]'), submit = form.querySelector('[type=submit]');
+    let reviewedImmediate = false;
+    function showStep(check) {
+      review.hidden = !check;
+      fields.hidden = check;
+      back.hidden = !check;
+      form.querySelector('footer [data-plan=close]').hidden = check;
+      form.querySelector('#composer-title').textContent = check ? 'Review schedule' : 'New schedule';
+      submit.textContent = check ? 'Enable schedule' : 'Review schedule';
+      form.querySelector('[role=alert]').textContent = '';
+      form.querySelector('.compose-body').scrollTop = 0;
+      (check ? back : form.elements.hour).focus();
+    }
+    back.onclick = () => showStep(false);
+    function read(data) {
+      const scene = list.find(r => r.slug === data.get('scene'));
+      const hour = Number(data.get('hour'))%12 + (data.get('period')==='PM'?12:0);
+      const valid = [...form.querySelectorAll('[inputmode]')].every(el => /^\d{1,2}$/.test(el.value) && +el.value >= +el.dataset.min && +el.value <= +el.dataset.max);
+      const time = valid ? String(hour).padStart(2,'0')+':'+data.get('minute').padStart(2,'0') : '';
+      return {scene,rule:{name:data.get('name').trim(),enabled:true,trigger:'schedule',time,days:data.getAll('days'),steps:scene.steps}};
+    }
+    form.querySelectorAll('[inputmode]').forEach(el => {
+      el.onfocus = () => el.select();
+      el.onblur = () => { if (el.value) el.value = el.value.padStart(2,'0'); };
+      el.onkeydown = e => {
+        if (!['ArrowUp','ArrowDown'].includes(e.key)) return;
+        e.preventDefault();
+        let value = +el.value+(e.key === 'ArrowUp'?1:-1);
+        if (value > +el.dataset.max) value = +el.dataset.min;
+        if (value < +el.dataset.min) value = +el.dataset.max;
+        el.value = String(value).padStart(2,'0');
+        form.oninput();
+      };
+    });
+    const presets = form.querySelectorAll('[data-repeat]');
+    presets.forEach((b,i) => b.onclick = () => {
+      form.querySelectorAll('[name=days]').forEach((el,n) => el.checked = i === 0 || (i === 1 ? n < 5 : n >= 5));
+      form.oninput();
+    });
     form.oninput = () => {
-      const scene = list.find(r => r.slug === form.elements.scene.value);
-      dialog.querySelector('.preview').textContent = [...targets(scene)].map(([id,v]) => friendly(id)+' '+v).join(' · ');
+      const {rule, scene} = read(new FormData(form));
+      presets.forEach(b => b.setAttribute('aria-pressed',recurrence(rule.days) === b.textContent));
+      const first = rule.time ? nextRun(rule,zone).label : 'Enter a valid time';
+      form.querySelector('.preview').textContent = `${first} · ${scene.name} · ${count(targets(scene).size,'device')}`;
     };
     form.oninput();
   }
@@ -349,7 +582,7 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
   async function changeRule(id, remove) {
     const rule = hub.rules.find(r => r.slug === id);
     const verb = remove ? 'Delete' : rule.enabled ? 'Pause' : 'Enable';
-    if (!confirm(`${verb} “${rule.name}”?`)) return;
+    if (!await ask({heading:`${verb} “${rule.name}”?`,detail:remove?'The original scene stays in your library.':rule.enabled?'Automatic runs will stop.':'The hub will resume automatic runs.',action:verb+' rule',danger:remove})) return;
     if (remove) await apiJSON('/api/rules?name='+encodeURIComponent(id), {method:'DELETE'});
     else await post('/api/rules/toggle',{name:id,enabled:!rule.enabled});
     await loadAgenda();
@@ -362,18 +595,40 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
     const scene = scenes().find(r => r.slug === id);
     try {
       switch (plan) {
+        case 'scripts': case 'library': scriptTab = plan === 'scripts'; updateScenes(); break;
+        case 'select-scene': currentScene = id; updateScenes(); break;
         case 'capture': editScene(null,room); break;
         case 'edit': editScene(scene); break;
         case 'run': await run(scene); break;
         case 'close': dialog.close(); break;
         case 'schedule': await schedule(id); break;
-        case 'day': selectedDay = +id; if (filter === 'events' || button.classList.contains('horizon')) filter = 'time'; drawAgenda(); break;
-        case 'filter': filter = id; drawAgenda(); break;
+        case 'day': selectedDay = +id; selectedCluster = ''; if (filter === 'events') filter = 'time'; drawAgenda(); break;
+        case 'cluster':
+          selectedCluster = selectedCluster === id ? '' : id;
+          drawAgenda();
+          if (selectedCluster) {
+            const first = calendar.querySelector('.plan-row');
+            if (first) {
+              first.open = true;
+              first.querySelector('summary').focus({preventScroll:true});
+              first.scrollIntoView({block:'nearest'});
+            }
+          }
+          break;
+        case 'layout': selectedCluster = ''; layout = id; if (filter === 'events') filter='time'; drawAgenda(); break;
+        case 'filter': selectedCluster = ''; filter = id; drawAgenda(); break;
         case 'refresh': await loadAgenda(true); break;
         case 'toggle': case 'delete-rule': await changeRule(id,plan === 'delete-rule'); break;
       }
-      if ((plan === 'day' || plan === 'filter') && event.detail === 0) calendar.querySelector(`button[data-plan="${plan}"][aria-pressed="true"]`)?.focus({preventScroll:true});
+      if (['day','filter','layout'].includes(plan) && event.detail === 0) calendar.querySelector(`button[data-plan="${plan}"][aria-pressed="true"]`)?.focus({preventScroll:true});
     } catch (e) { toast(e.message,true); }
+  });
+  let resizeTimer;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    if (state.view === 'schedules' && layout === 'timeline' && !dialog.open) {
+      resizeTimer = setTimeout(() => { if (!calendar.querySelector('details[open]')) drawAgenda(); },150);
+    }
   });
   setInterval(() => {
     if (state.view === 'schedules' && !document.hidden && !dialog.open && !calendar.querySelector('details[open]') &&
@@ -383,5 +638,5 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
     if (state.view === 'schedules') loadAgenda();
     if (state.view === 'scenes') updateScenes();
   }
-  return {view, canCapture, updateScenes};
+  return {view, canCapture, updateScenes, ask};
 }

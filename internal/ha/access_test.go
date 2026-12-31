@@ -63,11 +63,28 @@ func TestIncidentGroups(t *testing.T) {
 	for _, id := range []string{"light.lamp", "sensor.a", "sensor.b", "sensor.c"} {
 		states = append(states, State{Entity: Entity{ID: id}, State: "unavailable"})
 		if strings.HasPrefix(id, "sensor.") {
-			r[id] = location{"Office", "example", "setup_retry"}
+			r[id] = location{"Office", "example", "setup_retry", ""}
 		}
 	}
 	snap := (client{}).summarize(states, r)
 	if len(snap.Devices) != 1 || len(snap.Incidents) != 2 || len(snap.Incidents[0].Affected) != 3 || snap.Incidents[0].EntryState != "setup_retry" {
 		t.Fatal(snap)
+	}
+}
+
+func TestSetupProblemOnlyReturnsCategories(t *testing.T) {
+	for reason, want := range map[string]string{
+		"Cannot connect to https://secret.invalid":         "connection",
+		"Failed to decode JSON containing private payload": "invalid_json",
+		"Authentication failed for private account":        "authentication",
+		"Unknown problem with token=secret":                "",
+	} {
+		if got := setupProblem(reason); got != want {
+			t.Errorf("problem = %q, want %q", got, want)
+		}
+	}
+	t.Setenv("HCTL_HA_UI_URL", "https://user:secret@demo.invalid")
+	if uiOrigin() != "" {
+		t.Error("accepted URL with credentials")
 	}
 }
