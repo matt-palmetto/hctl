@@ -20,6 +20,8 @@ Single-binary, agent-friendly Go CLI and Tailscale house hub for smart-home cont
 | `hctl atv` | Apple TVs (Companion protocol via `pyatv`) |
 | `hctl adt` | ADT Pulse security alarm & door/window/motion sensors |
 | `hctl unifi` | Ubiquiti UniFi Network gateway, switches, APs & clients |
+| `hctl garage` | Home Assistant garage covers, with live state checks |
+| `hctl locks` | Home Assistant door locks, with live state checks |
 | `hctl ha` | Home Assistant entity states, health, verification, lights, switches, fans, scenes & scripts |
 | `hctl awair` | Awair air quality monitors (CO₂, VOC, PM2.5 via Local API) |
 | `hctl kef` | KEF W2 local speakers (LSX II, LS50W II, LS60) |
@@ -58,10 +60,11 @@ hctl ha status light                 # live states by domain
 hctl ha status light.desk --json     # one entity, one direct request
 hctl ha health --json                # unavailable, unknown, or missing control targets
 hctl ha health light                 # narrow this to lights
+hctl ha diagnose                     # group by integration and setup state
 ```
 
 Reads cover lights, switches, fans, scenes, scripts, sensors, binary sensors,
-climate and media players. Hub clients can see these names and states. Health
+climate, media players, covers and locks. Hub clients can see these names and states. Health
 shows HA's last state change where available. An unknown value can be normal,
 for example a scene that has never run. A missing target is absent from the
 current snapshot and may have been renamed or become inaccessible.
@@ -84,6 +87,42 @@ A successful service call means HA accepted the request. `verify` checks exact
 state strings once, in argument order, and exits nonzero on mismatch or missing
 entities (`actual: null`). It never retries actions. The allowlist applies to
 hctl commands only. Protect the underlying HA token separately.
+
+### Garage doors and locks
+
+```bash
+hctl garage status --json
+hctl locks status --json
+```
+
+Access has a separate opt-in. On the host that runs hctl, set
+`HCTL_HA_ACCESS` to a comma-separated list of exact IDs such as
+`cover.workshop,lock.side`. Only covers with the garage device class
+are eligible. Check the area and confirm the intended device before acting.
+
+```bash
+hctl garage close cover.workshop --confirm
+hctl locks lock lock.side --confirm
+```
+
+Open and unlock use the same syntax. Commands read the target first and
+refuse ambiguous, transitional or incompatible states. Check status after
+movement finishes. Any client with hub execution rights can submit confirmed
+commands. Restrict hub access before enabling controls.
+
+### House controller
+
+With Home Assistant configured on the hub, Overview includes access points,
+permitted scripts and scenes, and room controls. Rooms searches by area,
+device name or ID. Systems groups affected entities by integration and entry
+state. Expand a group to inspect the exact IDs and last changes.
+
+Registry labels require access to Home Assistant's WebSocket registries.
+The hub refreshes these labels every five minutes while in use. If a registry
+read fails, the UI flags stale labels and retains REST state access.
+`ha diagnose` reports this failure explicitly. Use `ha health` for a plain
+state list. An integration in setup retry can explain many unavailable
+entities. A shared integration alone does not establish the cause.
 
 ## Multi-House Tailscale Hub
 
