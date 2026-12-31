@@ -26,6 +26,9 @@ Single-binary, agent-friendly Go CLI and Tailscale house hub for smart-home cont
 | `hctl awair` | Awair air quality monitors (CO₂, VOC, PM2.5 via Local API) |
 | `hctl kef` | KEF W2 local speakers (LSX II, LS50W II, LS60) |
 | `hctl avr` | Integra / Onkyo AV receivers (local eISCP) |
+| `hctl roku` | Roku streaming players and TVs (local ECP) |
+| `hctl sonos` | Sonos speakers (local UPnP) |
+| `hctl heos` | Denon and Marantz players (local HEOS CLI) |
 
 `hctl <name>` also delegates to any `hctl-<name>` plugin executable on `$PATH` (local CLI only; remote `/api/exec` enforces a strict allowlist).
 
@@ -240,3 +243,35 @@ hctl completion fish | source
 ## Omarchy Doorbell Plugin
 
 `omarchy-plugin/dhh.hctl/` provides an Omarchy Quickshell bar widget and live snapshot `PopupCard` driven by `hctl notify`.
+
+## Local media players
+
+Register each player by private IP on the machine that runs the commands.
+Use a DHCP reservation so the address stays with the same device.
+Registration is local only. The hub can use registered names in routines.
+
+```bash
+hctl --local roku add den 10.0.0.20
+hctl --local sonos add studio 10.0.0.21
+hctl --local heos add receiver 10.0.0.22
+
+hctl roku status den --json
+hctl roku toggle den
+hctl sonos pause studio
+hctl heos status receiver
+```
+
+All three support `list`, `status <player>`, `remove <player>` and `--json`.
+Use the exact name or slug. No broadcast or partial matching.
+
+- Roku reports the active app. `toggle` sends the Play key once. Other keys
+  are `home`, `back`, `up`, `down`, `left`, `right` and `select`. ECP must be
+  enabled on the player (HTTP 8060).
+- Sonos supports `play`, `pause`, `next` and `prev` via AVTransport (HTTP 1400).
+  For grouped rooms, address the group coordinator.
+- HEOS supports `play`, `pause` and `stop` via TCP 1255. The hub resolves the
+  player ID from the registered IP on each connection. Group playback can
+  affect other speakers in the group.
+
+An accepted command means the player acknowledged it. Query status to check
+the result. Registration does not contact the device.

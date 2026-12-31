@@ -21,6 +21,7 @@ import (
 	"github.com/dhh/hctl/internal/messana"
 	"github.com/dhh/hctl/internal/nest"
 	"github.com/dhh/hctl/internal/output"
+	"github.com/dhh/hctl/internal/player"
 	"github.com/dhh/hctl/internal/pool"
 	"github.com/dhh/hctl/internal/ring"
 	"github.com/dhh/hctl/internal/unifi"
@@ -44,6 +45,9 @@ type HouseInventory struct {
 	Awair      AwairInventory    `json:"awair"`
 	KEF        KEFInventory      `json:"kef"`
 	AVR        AVRInventory      `json:"avr"`
+	Roku       player.Inventory  `json:"roku"`
+	Sonos      player.Inventory  `json:"sonos"`
+	HEOS       player.Inventory  `json:"heos"`
 	SyncErrors map[string]string `json:"sync_errors,omitempty"`
 }
 
@@ -588,6 +592,9 @@ func buildInventory() HouseInventory {
 		inv.AVR.Receivers = recs
 	}
 
+	inv.Roku = player.Roku.Inventory()
+	inv.Sonos = player.Sonos.Inventory()
+	inv.HEOS = player.HEOS.Inventory()
 	return inv
 }
 
@@ -752,6 +759,21 @@ func printInventoryHuman(inv HouseInventory) {
 			names = append(names, fmt.Sprintf("%s (%s %s @ %s)", r.Slug, r.Brand, r.Model, r.IP))
 		}
 		fmt.Printf("  %d receivers: %s\n", len(names), strings.Join(names, ", "))
+	}
+
+	for _, group := range []struct {
+		name      string
+		inventory player.Inventory
+	}{
+		{"ROKU", inv.Roku}, {"SONOS", inv.Sonos}, {"HEOS", inv.HEOS},
+	} {
+		if !group.inventory.Configured {
+			continue
+		}
+		fmt.Printf("\n%s [ready]\n", group.name)
+		for _, d := range group.inventory.Devices {
+			fmt.Printf("  %s (%s)\n", d.Slug, d.IP)
+		}
 	}
 
 	fmt.Println("\nTip: run 'hctl inventory --json' for full agent-ready device slugs and command syntax.")
