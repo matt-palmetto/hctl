@@ -1,13 +1,6 @@
 /* House calendar */
 .main-nav{max-width:100%;overflow-x:auto;scrollbar-width:none}
 .subhead:has([data-plan]){align-items:center}
-.horizon{isolation:isolate;position:relative;display:grid;text-align:left;padding:30px 4%;width:100%;min-height:170px;gap:9px;
-  border-radius:18px;overflow:hidden;color:#fff5e5;background:radial-gradient(ellipse 32% 180% at calc(100% - 200px) 80%,#da8541,#84462b 46%,transparent 100%),linear-gradient(115deg,#211b19,#43312a)}
-.horizon .lbl{color:#f1c097}
-.horizon strong{font:400 clamp(30px,3vw,43px)/1.08 var(--serif);letter-spacing:-.02em;max-width:68%;overflow-wrap:anywhere}
-.horizon .num{font-size:12px;opacity:.9}
-.horizon svg{position:absolute;right:0;bottom:0;height:170px;color:#ffdfac;mask-image:linear-gradient(90deg,transparent,black 35%);z-index:-1;transition:transform .4s ease}
-@media(hover:hover) and (prefers-reduced-motion:no-preference){.horizon:hover svg{transform:scale(1.04)}}
 .plan-days,.repeat-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:16px}
 .plan-days button,.repeat-days span{border-radius:12px;color:var(--ink2);font-size:12px;font-weight:500;transition:background-color .18s;padding:12px 0}
 .plan-days button:hover,.scene-rooms button:hover,.plan-row summary:hover,.room-pick:hover{background:var(--recess)}
@@ -77,9 +70,6 @@
 @media(max-width:760px){
   .main-nav button{padding:8px 4px;font-size:12px}
   .main-nav .cnt{display:none}
-  .horizon{padding:21px 18px;min-height:146px;background:radial-gradient(ellipse 50% 130% at 86% 85%,#cf773a,#38211c 82%)}
-  .horizon svg{height:105px;right:-65px;mask-image:linear-gradient(90deg,transparent 40%,black 72%)}
-  .horizon .num{font-size:10px;max-width:70%}
   .plan-days,.repeat-days{gap:3px}
   .plan-days button{font-size:11px}
   .plan-days b{font-size:24px}
@@ -141,4 +131,49 @@
  .schedule-clock>div:nth-child(2){font-size:30px}
  .repeat-head button{font-size:11px;padding:7px 4px}
  .period span{padding:6px 10px}
+}
+
+/* Time is placed on a fixed civil day. Pins cluster as labels get closer. */
+.plan-bar .layout-toggle{margin-left:auto}
+.day-chart{--pad:48px;--legend:138px;background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden;margin-bottom:18px}
+.sky-banner{position:relative;isolation:isolate;overflow:hidden;min-height:142px;background:radial-gradient(ellipse 32% 170% at calc(100% - 220px) 74%,#e5934c,#82402b 48%,transparent 100%),linear-gradient(115deg,#211b19,#43312a);color:#fff3df;padding:26px 32px;display:flex;align-items:center}
+.sky-banner svg{position:absolute;right:0;bottom:0;height:140px;mask-image:linear-gradient(90deg,transparent,black 40%);z-index:-1}
+.sky-banner .lbl{color:#ffc18d}
+.sky-banner small{color:#f0dbc4;font-family:var(--mono)}
+.sky-banner h2{font:400 34px/1.1 var(--serif);letter-spacing:-.02em;margin:8px 0 4px}
+.sky-banner>div{max-width:65%;overflow-wrap:anywhere}
+.chart-plot{position:relative;margin:42px var(--pad) 22px var(--legend);background:repeating-linear-gradient(90deg,var(--line),var(--line) 1px,transparent 1px,transparent 12.5%);border-right:1px solid var(--line)}
+.axis{position:absolute;top:-24px;width:100%;display:flex;justify-content:space-between;color:var(--ink2);font:11px var(--mono)}
+.axis span{display:flex;justify-content:center;width:0;white-space:nowrap}
+.time-lane{--tone:var(--slate);height:80px;display:flex;align-items:center;position:relative}
+.time-lane[data-lane=Lighting]{--tone:var(--bronze)}
+.time-lane[data-lane=Scenes]{--tone:var(--sage)}
+.time-lane[data-lane=Media]{--tone:#aa83bb}
+.lane-label{position:absolute;left:calc(24px - var(--legend));display:flex;align-items:center;font-size:13px;gap:9px;font-weight:500}
+.lane-label svg{color:var(--tone);width:18px}
+.lane-track{width:100%;height:3px;background:color-mix(in srgb,var(--tone) 17%,var(--card));position:relative}
+.lane-track i{position:absolute;top:-5px;height:13px;width:2px;background:var(--tone);border-radius:3px}
+.time-pin{position:absolute;top:50%;transform:translate(-50%,-50%);width:38px;height:38px;display:grid;place-items:center;border-radius:50%;background:color-mix(in srgb,var(--tone) 15%,var(--card));border:1px solid color-mix(in srgb,var(--tone) 45%,var(--card));color:var(--tone);box-shadow:0 0 0 4px var(--card);z-index:1}
+.time-pin svg{width:18px}
+.time-pin[data-paused]{color:var(--ink2);border-style:dashed;background:var(--card)}
+.time-pin:is(:hover,[aria-pressed=true]){color:var(--card);background:var(--tone);box-shadow:0 0 0 5px color-mix(in srgb,var(--tone) 16%,transparent)}
+.time-pin b{position:absolute;right:-6px;top:-6px;background:var(--ink);color:var(--canvas);border-radius:50%;width:18px;line-height:18px;font-size:10px}
+.time-pin span{position:absolute;top:calc(100% + 4px);font:10px var(--mono);white-space:nowrap;color:var(--ink2);background:var(--card)}
+.now-line{position:absolute;inset:0 auto 0 0;width:1px;background:var(--bronze);pointer-events:none}
+.now-line span{position:absolute;top:-28px;left:50%;transform:translateX(-50%);border-radius:6px;padding:4px 7px;font:11px var(--mono);background:var(--ink);color:var(--canvas);white-space:nowrap;box-shadow:0 0 0 4px var(--card)}
+.untimed{display:block;margin:0 24px 18px}
+@media(max-width:760px){
+ .plan-bar .layout-toggle{width:auto}
+ .plan-bar .layout-toggle button{padding:7px 10px;font-size:12px}
+ .day-chart{--pad:33px;--legend:60px}
+ .chart-plot{margin-bottom:10px;background-size:200% 100%}
+ .time-lane{height:60px}
+ .lane-label{left:-47px}
+ .lane-label span,.time-pin span{display:none}
+ .sky-banner{min-height:122px;padding:18px;background:radial-gradient(ellipse 58% 120% at 88% 77%,#d78041,#34221c 86%)}
+ .sky-banner h2{font-size:26px}
+ .sky-banner svg{height:96px;right:-94px;mask-image:linear-gradient(90deg,transparent 42%,black 69%)}
+ .sky-banner small,.now-line span{font-size:10px}
+ .time-pin{width:32px;height:32px;padding:0}
+ .time-pin b{top:-5px;right:-5px;width:16px;line-height:16px}
 }

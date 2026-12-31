@@ -49,8 +49,8 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
         const sun = ['sunrise','sunset'].includes(t.kind);
         const actions = item.actions || [];
         const access = actions.some(a => /^(lock|cover|alarm_control_panel)\./.test(a));
-        const icon = access ? (actions.some(a => a.startsWith('cover.')) ? 'cover' : 'lock') :
-          actions.some(a => a.startsWith('media_player.')) ? 'media_player' : item.slug || actions.some(a => a.startsWith('light.')) ? 'light' : 'run';
+        const icon = access ? (actions.some(a => a.startsWith('lock.')) ? 'lock' : 'cover') :
+          actions.some(a => a.startsWith('media_player.')) ? 'media_player' : actions.some(a => /^(light|switch)\./.test(a)) ? 'light' : 'run';
         const offset = t.offset ? ` ${t.offset > 0 ? '+' : '−'}${Math.abs(t.offset)/60}m` : '';
         const label = sun ? title(t.kind)+offset : t.kind === 'time' ? '' : title(t.kind);
         return {item, t, access, icon, label, timed:sun || t.kind === 'time'};
@@ -59,7 +59,8 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
   function actionLabel(a) {
     const [service, ...rest] = a.split(' ');
     if (!service.includes('.')) return a;
-    const action = title(service.split('.')[1]);
+    const verbs = {'cover.open_cover':'Open', 'cover.close_cover':'Close', 'script.turn_on':'Run script', 'scene.turn_on':'Set scene'};
+    const action = verbs[service] || title(service.split('.')[1]);
     return rest.length ? action+' · '+rest.join(' ').split(', ').map(friendly).join(', ') : action;
   }
   function row(e, zone, past) {
@@ -85,6 +86,70 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
           <button class="btn sm" data-plan="delete-rule" data-id="${esc(r.slug)}">Delete</button>` : ''}
       </div></details>`;
   }
+  let layout = 'timeline', selectedCluster = '';
+  const fraction = time => {
+    const [h,m,s] = time.split(':').map(Number);
+    return (h*3600+m*60+(s || 0))/86400;
+  };
+  function timeline(rows, now, next, nextDay) {
+    const lanes = [
+      {name:'Access', icon:'lock', items:[]},
+      {name:'Lighting', icon:'light', items:[]},
+      {name:'Scenes', icon:'run', items:[]},
+      {name:'Media', icon:'media_player', items:[]},
+    ];
+    const compact = calendar.clientWidth <= 760;
+    const width = Math.max(1,calendar.clientWidth-(compact?88:210));
+    for (const e of rows) {
+      if (!e.at) continue;
+      const lane = lanes[e.access ? 0 : e.icon === 'light' ? 1 : e.icon === 'media_player' ? 3 : 2];
+      const x = fraction(e.at);
+      const last = lane.items.at(-1);
+      // Group labels by available pixels. Individual ticks stay at exact times.
+      if (last && (x-last.x)*width < (compact ? 44 : 84)) last.events.push(e);
+      else lane.items.push({x,events:[e],id:lane.name+'-'+e.at});
+    }
+    const active = lanes.flatMap(l => l.items).find(g => g.id === selectedCluster);
+    const cursor = fraction(now)*100;
+    const names = compact ? ['12a','6a','12p','6p','12a'] : ['12 AM','3 AM','6 AM','9 AM','Noon','3 PM','6 PM','9 PM','12 AM'];
+    function pin(g) {
+      const e = g.events[0];
+      const caption = g.events.map(e => clock(e.at)+' · '+(e.item.name || e.item.entity_id)).join('\n');
+      const aria = esc(caption);
+      return `<button data-plan="cluster" data-id="${g.id}" aria-pressed="${active === g}" class="time-pin"
+          title="${aria}" aria-label="${aria}" style="left:${g.x*100}%" ${g.events.every(e => !e.item.enabled)?'data-paused':''}>
+          ${haIcon(e.icon,e.item.actions?.some(a => a.startsWith('lock.unlock')))}
+          ${g.events.length>1?`<b>${g.events.length}</b>`:''}
+          <span>${clock(e.at.slice(0,5))}</span></button>`;
+    }
+    const chart = `<section class="day-chart" aria-label="24 hour timeline">
+      <div class="sky-banner">
+        <div><span class="lbl">${next ? 'Next timed trigger' : 'Daily timeline'}</span>
+        <h2>${next ? esc(next.item.name || next.item.entity_id) : count(rows.length,'trigger')}</h2>
+        ${next ? `<small>${nextDay} · ${clock(next.at)}${next.item.conditional?' · Conditional':''}</small>` : ''}</div>
+        <svg aria-hidden="true" viewBox="0 0 640 140" fill="none">
+          <circle cx="420" cy="97" r="84" stroke="#ffe7bc" stroke-width="5" stroke-dasharray="1 6" opacity=".6"/>
+          <circle cx="420" cy="97" r="69" stroke="#ffe7bc" opacity=".32"/>
+          <circle cx="420" cy="97" r="40" fill="#ffdcaa"/>
+          <path fill="#754533" d="M0 92Q140 37 308 81T522 63T670 59V150H0Z"/>
+          <path fill="#402d2d" d="M0 140Q190 111 263 82T476 99T650 59V150H0Z"/>
+          <path fill="#241d20" d="M0 92Q88 63 276 111T534 98T650 118V150H0Z"/>
+        </svg>
+      </div>
+      <div class="chart-plot">
+        <div class="axis">${names.map(n => `<span>${n}</span>`).join('')}</div>
+        ${lanes.filter(l => l.items.length).map(l => `<div class="time-lane" data-lane="${l.name}">
+          <div class="lane-label">${haIcon(l.icon)}<span>${l.name}</span></div>
+          <div class="lane-track">${l.items.map(g => g.events.map(e => `<i style="left:${fraction(e.at)*100}%"></i>`).join('')+pin(g)).join('')}</div>
+        </div>`).join('')}
+        ${!selectedDay ? `<div class="now-line" style="left:${cursor}%"><span>${clock(now.slice(0,5))}</span></div>` : ''}
+      </div>
+      ${rows.some(e => !e.at) ? '<small class="untimed">Triggers without a precise time are listed below.</small>' : ''}
+    </section>`;
+    return {chart, active};
+  }
+
+
   function drawAgenda() {
     if (state.view !== 'schedules') return;
     const zone = agenda?.zone || hubOffset(hub);
@@ -111,6 +176,10 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
     const groups = {time:day.rows, access:[...day.rows,...triggers].filter(e => e.access), events:triggers};
     const labels = {time:'Schedule', access:'Access', events:'Events'};
     const rows = groups[filter];
+    const nextDay = nextIndex < 1 ? 'Today' : nextIndex === 1 ? 'Tomorrow' : title(week[nextIndex].weekday);
+    const {chart, active} = layout === 'timeline' && filter !== 'events' && rows.some(e => e.at)
+      ? timeline(rows,now,next,nextDay) : {};
+    const visible = active?.events || rows;
     const hubZone = hubOffset(hub);
     const zoneNote = hubZone && agenda && local(Date.now(),hubZone).join() !== local(Date.now(),zone).join()
       ? `<p role="alert">Hub rules use hub time (UTC${esc(hubZone)}). Home Assistant uses ${esc(zone)}.</p>` : '';
@@ -119,25 +188,18 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
       ${zoneNote}
       ${!agenda && state.inv?.ha?.configured ? '<p role="alert">Home Assistant schedules unavailable. Refresh to retry.</p>' : ''}
       ${!hub ? '<p role="alert">Hub rules unavailable.</p>' : ''}
-      ${next ? `<button class="horizon" data-plan="day" data-id="${nextIndex}">
-        <span class="lbl">Next timed trigger · ${nextIndex ? nextIndex === 1 ? 'Tomorrow' : title(week[nextIndex].weekday) : 'Today'}</span>
-        <strong>${esc(next.item.name || next.item.entity_id)}</strong>
-        <span class="num">${clock(next.at)} · ${next.item.slug ? 'hctl' : 'Home Assistant'}${next.item.conditional ? ' · Conditional' : ''}</span>
-        <svg viewBox="0 0 520 170" fill="none" aria-hidden="true">
-          <circle cx="319" cy="113" r="89" stroke="currentColor" stroke-dasharray="1 5" stroke-width="5"/>
-          <circle cx="319" cy="113" r="70" stroke="currentColor" opacity=".4"/>
-          <circle cx="319" cy="113" r="45" fill="#ffd4a1"/>
-          <path d="M0 153Q148 51 289 110T530 51V177H0" fill="#623e34"/>
-          <path d="M-10 83Q151 193 354 108T560 128V177H0" fill="#392928"/>
-          <path d="M-10 124Q132 77 290 135T546 103V177H0" fill="#241e1d"/>
-        </svg></button>` : ''}
       <div class="plan-days" aria-label="Week">${week.map((d,i) =>
         `<button data-plan="day" data-id="${i}" aria-pressed="${selectedDay === i && filter !== 'events'}" aria-label="${d.label}">
           ${i ? title(d.weekday) : 'Today'}<b>${d.date}</b><i>${d.rows.filter(e => e.item.enabled).slice(0,6).map(() => '<em></em>').join('')}</i></button>`).join('')}</div>
       <div class="plan-bar"><h2>${filter === 'events' ? 'Event triggers' : day.label}</h2>
+        <div class="seg layout-toggle" aria-label="Schedule view">
+          ${['timeline','list'].map(k => `<button data-plan="layout" data-id="${k}" aria-pressed="${layout===k}" class="${layout===k?'on':''}">${title(k)}</button>`).join('')}
+        </div>
         <div class="seg">${Object.entries(groups).map(([k,g]) => `<button data-plan="filter" data-id="${k}" class="${filter === k ? 'on' : ''}" aria-pressed="${filter === k}">${labels[k]} <small>${g.length}</small></button>`).join('')}</div>
       </div>
-      <div class="plan-list">${rows.map(e => row(e,zone,!selectedDay && e.at && e.at < now)).join('') ||
+      ${chart || ''}
+      ${active ? `<div class="plan-bar"><h3>${count(visible.length,'trigger')} selected</h3><button class="btn sm" data-plan="cluster" data-id="">Show all</button></div>` : ''}
+      <div class="plan-list">${visible.map(e => row(e,zone,!selectedDay && e.at && e.at < now)).join('') ||
         '<p class="empty-note">No matching triggers.</p>'}</div>
       <footer class="plan-bar"><small>${agenda ? 'Home Assistant · Updated '+clock(local(agenda.at, zone)[1]) : ''}</small>
         <button class="btn sm" data-plan="refresh">Refresh</button></footer>`;
@@ -387,6 +449,7 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
         dialog.close();
         filter = 'time';
         selectedDay = 0;
+        selectedCluster = '';
         if (state.view !== 'schedules') setView('schedules'); else await loadAgenda();
         toast('Schedule enabled');
       }, '<button class="btn" type="button" data-back hidden>Back</button>');
@@ -474,13 +537,33 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
         case 'run': await run(scene); break;
         case 'close': dialog.close(); break;
         case 'schedule': await schedule(id); break;
-        case 'day': selectedDay = +id; if (filter === 'events' || button.classList.contains('horizon')) filter = 'time'; drawAgenda(); break;
-        case 'filter': filter = id; drawAgenda(); break;
+        case 'day': selectedDay = +id; selectedCluster = ''; if (filter === 'events') filter = 'time'; drawAgenda(); break;
+        case 'cluster':
+          selectedCluster = selectedCluster === id ? '' : id;
+          drawAgenda();
+          if (selectedCluster) {
+            const first = calendar.querySelector('.plan-row');
+            if (first) {
+              first.open = true;
+              first.querySelector('summary').focus({preventScroll:true});
+              first.scrollIntoView({block:'nearest'});
+            }
+          }
+          break;
+        case 'layout': selectedCluster = ''; layout = id; if (filter === 'events') filter='time'; drawAgenda(); break;
+        case 'filter': selectedCluster = ''; filter = id; drawAgenda(); break;
         case 'refresh': await loadAgenda(true); break;
         case 'toggle': case 'delete-rule': await changeRule(id,plan === 'delete-rule'); break;
       }
-      if ((plan === 'day' || plan === 'filter') && event.detail === 0) calendar.querySelector(`button[data-plan="${plan}"][aria-pressed="true"]`)?.focus({preventScroll:true});
+      if (['day','filter','layout'].includes(plan) && event.detail === 0) calendar.querySelector(`button[data-plan="${plan}"][aria-pressed="true"]`)?.focus({preventScroll:true});
     } catch (e) { toast(e.message,true); }
+  });
+  let resizeTimer;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    if (state.view === 'schedules' && layout === 'timeline' && !dialog.open) {
+      resizeTimer = setTimeout(() => { if (!calendar.querySelector('details[open]')) drawAgenda(); },150);
+    }
   });
   setInterval(() => {
     if (state.view === 'schedules' && !document.hidden && !dialog.open && !calendar.querySelector('details[open]') &&
