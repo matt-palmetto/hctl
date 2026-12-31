@@ -10,7 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 4187383f568dc34962227efda00f5c3e6a8e1059
+          ref: bb996c242bb7d479b77dbff157d203bbffbd4bfc
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
@@ -42,7 +42,7 @@ jobs:
             const browser = await chromium.launch({channel:'chrome'});
             try {
               for (const width of [390, 1440]) {
-                const page = await browser.newPage({viewport:{width,height:900}});
+                const page = await browser.newPage({viewport:{width,height:900},colorScheme:width===390?'dark':'light'});
                 const errors = [], calls = [], routines = [], rules = [];
                 let history = 0;
                 const items = [
