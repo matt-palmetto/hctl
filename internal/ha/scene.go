@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"strconv"
 	"strings"
 
@@ -45,6 +46,7 @@ func (c client) scene(args []string) (map[string]targetState, error) {
 	return targets, nil
 }
 
+// ValidateScene checks the hub's allowlist without contacting any devices.
 func ValidateScene(args []string) error {
 	c, err := newClient()
 	if err != nil {
@@ -64,17 +66,17 @@ func (c client) apply(ctx context.Context, args []string, out io.Writer, j bool)
 		return errors.New("cannot resolve HCTL_HA_TOKEN")
 	}
 	// Check the entire set in one read before sending any action.
-	ready := 0
+	pending := maps.Clone(targets)
 	err = c.scan(ctx, "", func(s State) {
-		target, ok := targets[s.ID]
+		target, ok := pending[s.ID]
 		if ok && (s.State == "on" || s.State == "off") && (target.Brightness == 0 || s.Dimmable) {
-			ready++
+			delete(pending, s.ID)
 		}
 	})
 	if err != nil {
 		return err
 	}
-	if ready != len(targets) {
+	if len(pending) != 0 {
 		return errors.New("scene has missing, unavailable or incompatible targets; no changes sent")
 	}
 	if err := c.postService(ctx, "scene/apply", map[string]any{"entities": targets}); err != nil {

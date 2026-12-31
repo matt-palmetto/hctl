@@ -57,3 +57,20 @@ func TestReadOnlyAgenda(t *testing.T) {
 		t.Fatal("cache miss")
 	}
 }
+
+func TestAgendaDoesNotGuessDynamicTimes(t *testing.T) {
+	triggers := readTriggers([]any{
+		map[string]any{"trigger": "time", "at": []any{"7:05", "input_datetime.wakeup"}},
+		map[string]any{"platform": "time", "at": "18:30", "weekday": "{{ days }}"},
+		map[string]any{"trigger": "time", "at": "19:00", "enabled": false},
+		map[string]any{"trigger": "sun", "event": "sunset", "offset": "--00:30:00"},
+	}, nil)
+	if len(triggers) != 4 || triggers[0].At != "07:05:00" {
+		t.Fatalf("unexpected triggers: %+v", triggers)
+	}
+	for _, tr := range triggers[1:] {
+		if tr.Kind != "dynamic" || tr.At != "" || tr.Next != "" {
+			t.Errorf("predicted a dynamic trigger: %+v", tr)
+		}
+	}
+}

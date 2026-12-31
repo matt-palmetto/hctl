@@ -135,6 +135,7 @@ type Device struct {
 	Area     string `json:"area,omitempty"`
 	Platform string `json:"platform,omitempty"`
 }
+
 type Incident struct {
 	Integration string  `json:"integration"`
 	EntryState  string  `json:"entry_state,omitempty"`
@@ -142,6 +143,7 @@ type Incident struct {
 	Link        string  `json:"link,omitempty"`
 	Affected    []State `json:"affected"`
 }
+
 type Snapshot struct {
 	At            time.Time  `json:"at"`
 	Devices       []Device   `json:"devices"`
@@ -241,13 +243,7 @@ func (m *Monitor) Read(ctx context.Context) (Snapshot, error) {
 		m.nextToken = time.Time{}
 		return Snapshot{}, err
 	}
-	missing := map[string]bool{}
-	for id := range c.control {
-		missing[id] = true
-	}
-	for id := range c.access {
-		missing[id] = true
-	}
+	missing := c.configuredTargets()
 	for _, s := range states {
 		delete(missing, s.ID)
 	}

@@ -57,6 +57,7 @@ func TestAccessDispatch(t *testing.T) {
 		})
 	}
 }
+
 func TestIncidentGroups(t *testing.T) {
 	var states []State
 	r := registry{}
@@ -86,5 +87,20 @@ func TestSetupProblemOnlyReturnsCategories(t *testing.T) {
 	t.Setenv("HCTL_HA_UI_URL", "https://user:secret@demo.invalid")
 	if uiOrigin() != "" {
 		t.Error("accepted URL with credentials")
+	}
+}
+
+func TestHealthIncludesMissingAccessTargets(t *testing.T) {
+	setup(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "[]")
+	})
+	t.Setenv("HCTL_HA_ACCESS", "lock.side,cover.bay")
+	c, err := newClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	states, err := c.list(t.Context(), "lock", true)
+	if err != nil || len(states) != 1 || states[0].ID != "lock.side" || states[0].State != "missing" {
+		t.Fatalf("lock health = %+v, %v", states, err)
 	}
 }

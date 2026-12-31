@@ -19,7 +19,6 @@ import (
 
 	"github.com/dhh/hctl/internal/audit"
 	"github.com/dhh/hctl/internal/config"
-	"github.com/dhh/hctl/internal/ha"
 	"github.com/dhh/hctl/internal/lutron"
 	"github.com/dhh/hctl/internal/output"
 )
@@ -146,11 +145,6 @@ func (s *Store) saveRoutine(r Routine, match string, create bool) error {
 		clean, _ := output.ExtractJSONFlag(step)
 		if len(clean) > 0 {
 			cmd := strings.ToLower(strings.TrimSpace(clean[0]))
-			if cmd == "ha" && len(clean) > 1 && clean[1] == "apply" {
-				if err := ha.ValidateScene(clean[2:]); err != nil {
-					return err
-				}
-			}
 			if cmd == "routines" || cmd == "routine" || cmd == "rules" || cmd == "rule" {
 				return fmt.Errorf("routine step cannot invoke %q", clean[0])
 			}

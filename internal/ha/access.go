@@ -27,12 +27,15 @@ func (a Access) usage() string {
 	}
 	return "hctl locks status | hctl locks lock|unlock lock.id --confirm"
 }
+
 func (a Access) accepts(s State) bool {
 	return domain(s.ID) == string(a) && (a != Garage || s.Class == "garage")
 }
+
 func (a Access) Run(ctx context.Context, args []string) error {
 	return a.run(ctx, args, os.Stdout)
 }
+
 func (a Access) run(ctx context.Context, args []string, w io.Writer) error {
 	args, j := output.ExtractJSONFlag(args)
 	if len(args) == 1 && (args[0] == "help" || args[0] == "--help" || args[0] == "-h") {
@@ -54,7 +57,7 @@ func (a Access) run(ctx context.Context, args []string, w io.Writer) error {
 		}
 		var rows [][]string
 		for _, s := range list {
-			rows = append(rows, []string{s.ID, output.SanitizeLabel(s.Name), s.State, s.LastChanged})
+			rows = append(rows, []string{s.ID, output.SanitizeLabel(s.Name), output.SanitizeLabel(s.State), s.LastChanged})
 		}
 		output.Table(w, []string{"ENTITY", "NAME", "STATE", "LAST CHANGED"}, rows)
 		return nil
@@ -79,6 +82,7 @@ func (a Access) run(ctx context.Context, args []string, w io.Writer) error {
 	fmt.Fprintf(w, "Accepted: %s %s. Check status for completion.\n", action, id)
 	return nil
 }
+
 func accessActions(s State) []string {
 	switch {
 	case Garage.accepts(s) && s.State == "closed" && s.Features&1 != 0:
@@ -92,6 +96,7 @@ func accessActions(s State) []string {
 	}
 	return nil
 }
+
 func (a Access) Complete(args []string) {
 	var items []complete.Candidate
 	prefix := ""

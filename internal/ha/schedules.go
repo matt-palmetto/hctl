@@ -26,6 +26,7 @@ type Agenda struct {
 	Zone  string       `json:"zone"`
 	Items []Automation `json:"items"`
 }
+
 type Automation struct {
 	Entity
 	Enabled     bool      `json:"enabled"`
@@ -36,6 +37,7 @@ type Automation struct {
 	Link        string    `json:"link,omitempty"`
 	configID    string
 }
+
 type Trigger struct {
 	Kind   string   `json:"kind"`
 	At     string   `json:"at,omitempty"`
@@ -55,7 +57,8 @@ func getJSON(ctx context.Context, c client, path string, dst any) error {
 
 func uiOrigin() string {
 	u, err := url.Parse(os.Getenv("HCTL_HA_UI_URL"))
-	if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") {
+	if err != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") ||
+		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery {
 		return ""
 	}
 	return u.Scheme + "://" + u.Host
@@ -74,6 +77,7 @@ func values(v any) []any {
 		return []any{x}
 	}
 }
+
 func textField(m map[string]any, keys ...string) string {
 	for _, k := range keys {
 		if s, ok := m[k].(string); ok && s != "" {
@@ -82,6 +86,7 @@ func textField(m map[string]any, keys ...string) string {
 	}
 	return ""
 }
+
 func sunOffset(raw any) (int, bool) {
 	if raw == nil {
 		return 0, true
@@ -93,7 +98,11 @@ func sunOffset(raw any) (int, bool) {
 	if !ok {
 		return 0, false
 	}
-	t, err := time.Parse("15:04:05", strings.TrimLeft(v, "+-"))
+	clock := v
+	if strings.HasPrefix(v, "-") || strings.HasPrefix(v, "+") {
+		clock = v[1:]
+	}
+	t, err := time.Parse("15:04:05", clock)
 	if err != nil {
 		return 0, false
 	}
@@ -103,6 +112,7 @@ func sunOffset(raw any) (int, bool) {
 	}
 	return seconds, true
 }
+
 func readTriggers(raw any, sun map[string]string) []Trigger {
 	var out []Trigger
 	for _, item := range values(raw) {
@@ -125,13 +135,14 @@ func readTriggers(raw any, sun map[string]string) []Trigger {
 				}
 				days = append(days, d)
 			}
-			if kind == "time" && len(values(m["at"])) > 0 {
-				for _, v := range values(m["at"]) {
+			if times := values(m["at"]); kind == "time" && len(times) > 0 {
+				for _, v := range times {
 					at, _ := v.(string)
-					if len(at) == 5 {
-						at += ":00"
+					layout := "15:04:05"
+					if strings.Count(at, ":") == 1 {
+						layout = "15:04"
 					}
-					t, err := time.Parse("15:04:05", at)
+					t, err := time.Parse(layout, at)
 					if err != nil {
 						out = append(out, Trigger{Kind: "dynamic"})
 						continue
@@ -288,9 +299,6 @@ func (c client) agenda(ctx context.Context) (Agenda, error) {
 		go func() {
 			defer wg.Done()
 			for a := range jobs {
-				if !configKey.MatchString(a.configID) {
-					continue
-				}
 				var def map[string]any
 				if getJSON(ctx, c, "config/automation/config/"+a.configID, &def) != nil {
 					continue
@@ -302,8 +310,16 @@ func (c client) agenda(ctx context.Context) (Agenda, error) {
 			}
 		}()
 	}
+dispatch:
 	for i := range result.Items {
-		jobs <- &result.Items[i]
+		if !configKey.MatchString(result.Items[i].configID) {
+			continue
+		}
+		select {
+		case jobs <- &result.Items[i]:
+		case <-ctx.Done():
+			break dispatch
+		}
 	}
 	close(jobs)
 	wg.Wait()
@@ -322,6 +338,9 @@ type AgendaCache struct {
 func (cache *AgendaCache) Read(ctx context.Context, refresh bool) (Agenda, error) {
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return Agenda{}, err
+	}
 	age := time.Since(cache.data.At)
 	if age < 10*time.Second || !refresh && age < 2*time.Minute {
 		return cache.data, nil
@@ -337,6 +356,7 @@ func (cache *AgendaCache) Read(ctx context.Context, refresh bool) (Agenda, error
 	cache.data = data
 	return data, nil
 }
+
 func (c client) schedules(ctx context.Context, out io.Writer, j bool) error {
 	a, err := c.agenda(ctx)
 	if err != nil {

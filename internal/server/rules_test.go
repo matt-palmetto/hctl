@@ -196,3 +196,36 @@ func TestRulesAndTimelineHTTP(t *testing.T) {
 		t.Fatalf("toggle rule failed: %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestScheduledSceneChecksTargetsBeforeSaving(t *testing.T) {
+	t.Setenv("HCTL_HA_URL", "https://ha.invalid")
+	t.Setenv("HCTL_HA_TOKEN", "test-token")
+	t.Setenv("HCTL_HA_CONTROL", "light.desk")
+	t.Setenv("HCTL_HA_ACCESS", "")
+	engine, err := NewRuleEngine(t.TempDir(), nil, nil, nil, 0, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule := Rule{
+		Name:    "Evening",
+		Trigger: "schedule",
+		Time:    "18:00",
+		Steps:   [][]string{{"ha", "apply", "light.desk=35%"}},
+	}
+	if err := engine.Save(rule); err != nil {
+		t.Fatal(err)
+	}
+
+	// Changing the allowlist invalidates the saved step at execution time too.
+	t.Setenv("HCTL_HA_CONTROL", "light.hall")
+	if err := engine.Save(rule); err == nil {
+		t.Fatal("saved a scene with a revoked target")
+	}
+	res := RunRoutine(t.Context(), Routine{Steps: rule.Steps}, "test", func(context.Context, []string) (string, error) {
+		t.Fatal("dispatched a scene with a revoked target")
+		return "", nil
+	})
+	if res.OK {
+		t.Fatal("reported a rejected scene as successful")
+	}
+}

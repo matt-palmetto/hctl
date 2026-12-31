@@ -3,10 +3,10 @@ module github.com/dhh/hctl
 go 1.24.0
 
 require (
-	golang.org/x/net v0.50.0
 	github.com/pion/rtcp v1.2.21
 	github.com/pion/rtp v1.10.6
 	github.com/pion/webrtc/v4 v4.2.32
+	golang.org/x/net v0.50.0
 )
 
 require (

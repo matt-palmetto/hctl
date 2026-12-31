@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/dhh/hctl/internal/ha"
 	"github.com/dhh/hctl/internal/output"
 )
 
@@ -60,6 +61,10 @@ func ValidateExecArgs(args []string, allowCompletion bool) error {
 		}
 		if forbiddenSubcmds[sub] {
 			return fmt.Errorf("subcommand %q cannot be run over remote execution", clean[1])
+		}
+		// Rules and routines share this check. Recheck the live devices on dispatch.
+		if cmd == "ha" && sub == "apply" {
+			return ha.ValidateScene(clean[2:])
 		}
 		// Prevent remote callers from registering arbitrary LAN IPs on local-only services (SSRF).
 		if (sub == "add" || sub == "remove" || sub == "rm") && cmd != "rules" {

@@ -47,3 +47,17 @@ func TestSceneStrictBatch(t *testing.T) {
 		t.Errorf("reads %d, writes %d", reads.Load(), writes.Load())
 	}
 }
+
+func TestSceneRequiresEveryTarget(t *testing.T) {
+	setup(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Error("sent an incomplete scene")
+		}
+		// A repeated row must never count as a different, missing light.
+		fmt.Fprint(w, `[{"entity_id":"light.desk","state":"on"},{"entity_id":"light.desk","state":"on"}]`)
+	})
+	t.Setenv("HCTL_HA_CONTROL", "light.desk,light.hall")
+	if err := run(t.Context(), []string{"apply", "light.desk=off", "light.hall=on"}, io.Discard); err == nil {
+		t.Fatal("accepted a scene with a missing target")
+	}
+}

@@ -105,6 +105,13 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	return errors.New(usage)
 }
 
+func (c client) configuredTargets() map[string]bool {
+	ids := make(map[string]bool, len(c.control)+len(c.access))
+	maps.Copy(ids, c.control)
+	maps.Copy(ids, c.access)
+	return ids
+}
+
 func (c client) list(ctx context.Context, filter string, health bool) ([]State, error) {
 	var missing map[string]bool
 	if health {
@@ -112,7 +119,7 @@ func (c client) list(ctx context.Context, filter string, health bool) ([]State, 
 			return nil, errors.New("health expects a domain, not an entity ID")
 		}
 		// A renamed target disappears from /states entirely.
-		missing = maps.Clone(c.control)
+		missing = c.configuredTargets()
 	}
 	states := []State{}
 	err := c.scan(ctx, filter, func(s State) {
@@ -152,6 +159,7 @@ func (c client) call(ctx context.Context, action, id string) error {
 	}
 	return c.postService(ctx, domain(id)+"/"+service, map[string]string{"entity_id": id})
 }
+
 func (c client) postService(ctx context.Context, path string, dataIn any) error {
 	payload, err := json.Marshal(dataIn)
 	if err != nil {
@@ -191,7 +199,7 @@ func Complete(args []string) {
 		})
 		return
 	}
-	if len(args) != 2 && args[0] != "verify" {
+	if len(args) != 2 && args[0] != "verify" && args[0] != "apply" {
 		return
 	}
 	c, err := newClient()
@@ -212,7 +220,9 @@ func Complete(args []string) {
 		}
 	} else {
 		for id := range c.control {
-			if slices.Contains(actions(domain(id)), args[0]) {
+			if args[0] == "apply" && (domain(id) == "light" || domain(id) == "switch") {
+				items = append(items, complete.Candidate{Value: id + "="})
+			} else if slices.Contains(actions(domain(id)), args[0]) {
 				items = append(items, complete.Candidate{Value: id})
 			}
 		}

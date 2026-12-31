@@ -60,6 +60,9 @@ func TestValidateExecArgsAllowlist(t *testing.T) {
 func TestIsPhysicalEntryAction(t *testing.T) {
 	sensitive := [][]string{
 		{"ha", "-j", "run", "script.movie"},
+		{"ha", "apply", "light.desk=35%"},
+		{"garage", "open", "cover.bay", "--confirm"},
+		{"locks", "unlock", "lock.side", "--confirm"},
 		{"ha", "on", "switch.porch"},
 		{"ha", "off", "fan.office"},
 		{"lutron", "cco", "trigger", "42"},
@@ -77,6 +80,9 @@ func TestIsPhysicalEntryAction(t *testing.T) {
 		}
 	}
 	normal := [][]string{
+		{"ha", "schedules"},
+		{"garage", "status"},
+		{"locks", "status"},
 		{"lutron", "light", "set", "office", "20"},
 		{"adt", "arm", "stay"},
 		{"messana", "set", "office", "72"},
