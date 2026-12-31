@@ -61,6 +61,7 @@ hctl ha status light.desk --json     # one entity, one direct request
 hctl ha health --json                # unavailable, unknown, or missing control targets
 hctl ha health light                 # narrow this to lights
 hctl ha diagnose                     # group by integration and setup state
+hctl ha schedules --json             # read automation triggers and recognized actions
 ```
 
 Reads cover lights, switches, fans, scenes, scripts, sensors, binary sensors,
@@ -87,6 +88,25 @@ A successful service call means HA accepted the request. `verify` checks exact
 state strings once, in argument order, and exits nonzero on mismatch or missing
 entities (`actual: null`). It never retries actions. The allowlist applies to
 hctl commands only. Protect the underlying HA token separately.
+
+### Scenes and schedules
+
+In **Scenes**, capture a room or select individual lights and switches.
+Saving stores an hctl routine. Running sends a single Home Assistant
+`scene.apply` request after checking that every target is allowed and online.
+The CLI equivalent is `hctl ha apply light.desk=35% switch.lamp=off`.
+
+**Schedules** combines hctl rules with a read-only view of HA automations.
+Set `HCTL_HA_UI_URL` to the browser-facing HA origin to enable edit links.
+The hub needs permission to read automation configurations. Hub users see
+names, times, last triggers and recognized actions, including access schedules.
+Templates and unavailable definitions have no predicted run time. Conditions
+can prevent an action. Only the next solar event has an exact time.
+
+Scheduling a scene saves an independent copy of its levels as an hctl rule.
+It runs in the hub's local time while the hub is online. Editing or deleting
+the original scene leaves that copy intact. Keep the hub and HA in the same
+time zone. Leave existing HA schedules in HA to avoid duplicate triggers.
 
 ### Garage doors and locks
 

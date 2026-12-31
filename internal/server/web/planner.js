@@ -22,6 +22,10 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
   let busy = false;
 
   // Keep civil dates in the house's time zone, even across DST or travel.
+  function hubOffset(rules) {
+    const suffix = rules?.local_time?.match(/(Z|[+-]\d\d:\d\d)$/)?.[1];
+    return suffix === 'Z' ? '+00:00' : suffix;
+  }
   function local(instant, zone) {
     return new Intl.DateTimeFormat('sv-SE', {timeZone:zone, dateStyle:'short', timeStyle:'medium'})
       .format(new Date(instant)).split(' ');
@@ -83,7 +87,7 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
   }
   function drawAgenda() {
     if (state.view !== 'schedules') return;
-    const zone = agenda?.zone;
+    const zone = agenda?.zone || hubOffset(hub);
     const [today, now] = local(Date.now(), zone);
     const entries = events();
     const week = Array.from({length:7}, (_,i) => {
@@ -103,11 +107,16 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
     const upcoming = week.map((d,i) => d.rows.find(e => e.at && e.item.enabled && (i || e.at > now)));
     const nextIndex = upcoming.findIndex(Boolean), next = upcoming[nextIndex];
     const day = week[selectedDay];
-    const groups = {time:day.rows, access:day.rows.filter(e => e.access), events:entries.filter(e => !e.timed)};
+    const triggers = entries.filter(e => !e.timed);
+    const groups = {time:day.rows, access:[...day.rows,...triggers].filter(e => e.access), events:triggers};
     const labels = {time:'Schedule', access:'Access', events:'Events'};
     const rows = groups[filter];
-    calendar.innerHTML = `<header class="subhead"><div><span class="lbl">${esc(zone || 'Hub time')} · ${clock(now)}</span><h1>Schedules</h1></div>
-      <button class="btn primary" data-plan="schedule" ${!hub ? 'disabled' : ''}>+ New schedule</button></header>
+    const hubZone = hubOffset(hub);
+    const zoneNote = hubZone && agenda && local(Date.now(),hubZone).join() !== local(Date.now(),zone).join()
+      ? `<p role="alert">Hub rules use hub time (UTC${esc(hubZone)}). Home Assistant uses ${esc(zone)}.</p>` : '';
+    calendar.innerHTML = `<header class="subhead"><div><span class="lbl">${esc(agenda?.zone || (zone ? 'Hub · UTC'+zone : 'Local time'))} · ${clock(now.slice(0,5))}</span><h1>Schedules</h1></div>
+      <button class="btn primary" data-plan="schedule" ${!state.inv?.ha?.configured ? 'hidden' : ''} ${!hub ? 'disabled' : ''}>+ New schedule</button></header>
+      ${zoneNote}
       ${!agenda && state.inv?.ha?.configured ? '<p role="alert">Home Assistant schedules unavailable. Refresh to retry.</p>' : ''}
       ${!hub ? '<p role="alert">Hub rules unavailable.</p>' : ''}
       ${next ? `<button class="horizon" data-plan="day" data-id="${nextIndex}">
@@ -215,7 +224,7 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
     return {'If-Match':revision};
   }
 
-  function editScene(r, room, copy = false) {
+  function editScene(r, room, copy = false, scheduleAfter = false) {
     const list = devices().sort((a,b) => area(a).localeCompare(area(b)));
     if (haStale() || !list.length) throw new Error('Waiting for current lights and switches.');
     const picked = r ? targets(r) : new Map();
@@ -227,14 +236,14 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
       const value = picked.get(d.entity_id) || (d.dimmable && d.state === 'on' && d.brightness ? level+'%' : d.state);
       const checked = picked.has(d.entity_id) || room === area(d);
       return `${!i || area(list[i-1]) !== area(d) ? `<button type="button" class="room-pick" data-room="${esc(area(d))}">${esc(area(d))}<small>Select room</small></button>` : ''}
-        <div class="scene-line">
+        <div class="scene-line" data-value="${esc(value)}">
           <label><input type="checkbox" ${checked?'checked':''}>${esc(haName(d))}</label>
           ${d.dimmable ? `<input type="range" min="1" max="100" aria-label="${esc(haName(d))} brightness" value="${value.endsWith('%') ? parseInt(value) : level}">` : ''}
           <div class="seg"><button type="button" data-value="off">Off</button><button type="button" data-value="on">On</button></div>
         </div>`;
     }).join('');
     const extra = editing ? '<button type="button" class="remove">Delete</button><button type="button" class="copy">Copy</button>' : '';
-    compose(editing ? 'Edit scene' : 'New scene', `${nameField(r ? r.name+(copy?' copy':'') : '', editing)}
+    compose(scheduleAfter ? 'First, create a scene' : editing ? 'Edit scene' : 'New scene', `${nameField(r ? r.name+(copy?' copy':'') : '', editing)}
       <p class="plan-help">Only checked devices change when you run this scene.</p>${rows}`,
       'Save scene', async data => {
         if (!picked.size) throw new Error('Choose at least one device.');
@@ -242,6 +251,10 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
         const steps = [['ha','apply', ...[...picked].map(([id,value]) => id+'='+value)]];
         await post('/api/routines',{name:data.get('name'),steps},editing ? match(r) : create);
         await reloadLibrary('Scene saved');
+        if (scheduleAfter) {
+          const saved = scenes().find(scene => scene.name === data.get('name').trim());
+          if (saved) await schedule(saved.slug);
+        }
       }, extra);
     const lines = [...dialog.querySelectorAll('.scene-line')];
     const save = dialog.querySelector('[type=submit]');
@@ -252,7 +265,7 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
       line.classList.toggle('chosen',check.checked);
       line.querySelector('[data-value=on]').textContent = value.endsWith('%') ? value : 'On';
       line.querySelectorAll('button').forEach(b => b.classList.toggle('on',b.dataset.value === (value === 'off'?'off':'on')));
-      save.textContent = 'Save scene · '+picked.size;
+      save.textContent = (scheduleAfter ? 'Save & schedule · ' : 'Save scene · ')+picked.size;
       save.disabled = !picked.size;
     }
     lines.forEach((line,i) => {
@@ -260,8 +273,7 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
       check.onchange = () => sync(i,line.dataset.value);
       line.querySelectorAll('button').forEach(b => b.onclick = () => { check.checked = true; sync(i,b.dataset.value); });
       if (range) range.oninput = () => { check.checked = true; sync(i,range.value+'%'); };
-      const d = list[i];
-      sync(i,picked.get(d.entity_id) || (d.dimmable && d.state === 'on' && d.brightness ? range.value+'%' : d.state));
+      sync(i,line.dataset.value);
     });
     dialog.querySelectorAll('.room-pick').forEach(b => b.onclick = () => {
       const members = lines.filter((line,i) => area(list[i]) === b.dataset.room);
@@ -286,13 +298,13 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
   async function schedule(slug) {
     if (!scenes().length) {
       setView('scenes');
-      toast('Save a scene first, then choose Schedule.');
+      editScene(null,null,false,true);
       return;
     }
     const rules = await apiJSON('/api/rules');
     const list = scenes();
     const opts = list.map(r => `<option value="${esc(r.slug)}" ${r.slug === slug ? 'selected':''}>${esc(r.name)}</option>`);
-    const zone = rules.local_time?.slice(-6);
+    const zone = hubOffset(rules);
     compose('New schedule', `${nameField('')}
       <label class="plan-field">Scene<select name="scene">${opts.join('')}</select></label>
       <label class="plan-field">Time on hub ${zone ? '· UTC'+esc(zone) : ''}<input required type="time" name="time" value="18:00"></label>
@@ -360,7 +372,7 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
         case 'refresh': await loadAgenda(true); break;
         case 'toggle': case 'delete-rule': await changeRule(id,plan === 'delete-rule'); break;
       }
-      if (plan === 'day' || plan === 'filter') calendar.querySelector(`button[data-plan="${plan}"][aria-pressed="true"]`)?.focus({preventScroll:true});
+      if ((plan === 'day' || plan === 'filter') && event.detail === 0) calendar.querySelector(`button[data-plan="${plan}"][aria-pressed="true"]`)?.focus({preventScroll:true});
     } catch (e) { toast(e.message,true); }
   });
   setInterval(() => {
