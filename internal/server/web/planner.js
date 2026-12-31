@@ -286,13 +286,62 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
     if (editing) {
       dialog.querySelector('.copy').onclick = () => editScene(r,null,true);
       dialog.querySelector('.remove').onclick = async () => {
-        if (busy || !confirm(`Delete “${r.name}”? Scheduled copies stay active.`)) return;
+        if (busy || !await ask({heading:`Delete “${r.name}”?`,detail:'Scheduled copies stay active.',action:'Delete scene',danger:true,icon:'light'})) return;
         try {
           await apiJSON('/api/routines?name='+encodeURIComponent(r.slug),{method:'DELETE',headers:match(r)});
           await reloadLibrary('Scene deleted');
         } catch (e) { dialog.querySelector('[role=alert]').textContent = e.message; }
       };
     }
+  }
+
+  // A separate, labelled sheet keeps the editor intact when an action is cancelled.
+  function ask({heading, detail, action, note = '', input = false, danger = false, icon = 'run'}) {
+    const sheet = document.querySelector('#decision');
+    if (sheet.open) return Promise.resolve(null);
+    sheet.innerHTML = `<form method="dialog">
+      <span class="decision-icon">${haIcon(icon)}</span>
+      <h2 id="decision-title">${esc(heading)}</h2>
+      <p>${esc(detail)}</p>
+      ${note ? `<small>${esc(note)}</small>` : ''}
+      ${input ? nameField('') : ''}
+      <footer><button class="btn" formnovalidate value="cancel" ${input?'':'autofocus'}>Cancel</button>
+        <button class="btn ${danger?'danger':'primary'}" value="proceed">${esc(action)}</button></footer>
+    </form>`;
+    sheet.returnValue = '';
+    return new Promise(resolve => {
+      sheet.onclose = () => {
+        const accepted = sheet.returnValue === 'proceed';
+        resolve(accepted ? (input ? sheet.querySelector('input').value : true) : null);
+      };
+      sheet.showModal();
+    });
+  }
+
+  const orderedDays = [...days.slice(1),'sun'];
+  function recurrence(repeat) {
+    const key = repeat.join('');
+    if (repeat.length === 7) return 'Every day';
+    if (key === 'montuewedthufri') return 'Weekdays';
+    if (key === 'satsun') return 'Weekends';
+    return repeat.map(title).join(', ');
+  }
+
+  function nextRun(rule, zone) {
+    const [today, now] = local(Date.now(),zone);
+    const date = new Date(today+'T12:00Z');
+    const at = rule.time+':00';
+    const seconds = t => t.split(':').reduce((total,n) => total*60 + Number(n),0);
+    const late = seconds(now)-seconds(at);
+    for (let i = 0; i <= 7; i++) {
+      if (rule.days.includes(days[date.getUTCDay()]) && (i || late < 180)) {
+        if (!i && late >= 0) return {label:'May run immediately', immediate:true};
+        const label = date.toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'});
+        return {label:i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : label};
+      }
+      date.setUTCDate(date.getUTCDate()+1);
+    }
+    return {label:'Choose a day'};
   }
 
   async function schedule(slug) {
@@ -302,33 +351,91 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
       return;
     }
     const rules = await apiJSON('/api/rules');
-    const list = scenes();
-    const opts = list.map(r => `<option value="${esc(r.slug)}" ${r.slug === slug ? 'selected':''}>${esc(r.name)}</option>`);
-    const zone = hubOffset(rules);
-    compose('New schedule', `${nameField('')}
-      <label class="plan-field">Scene<select name="scene">${opts.join('')}</select></label>
-      <label class="plan-field">Time on hub ${zone ? '· UTC'+esc(zone) : ''}<input required type="time" name="time" value="18:00"></label>
-      <span class="lbl">Repeat</span>
-      <div class="repeat-days">${[...days.slice(1),'sun'].map(day => `<label><input type="checkbox" name="days" value="${day}" checked><span>${title(day)}</span></label>`).join('')}</div>
-      <div class="preview"></div>
-      <p class="plan-help">hctl will run this copy while the hub is online. Later scene edits won’t change the schedule.</p>`,
-      'Enable schedule', async data => {
-        const days = data.getAll('days');
-        if (!days.length) throw new Error('Choose at least one day.');
-        const scene = list.find(r => r.slug === data.get('scene'));
-        const time = data.get('time');
-        const rule = {name:data.get('name'), enabled:true, trigger:'schedule', time, days, steps:scene.steps};
-        if (!confirm(`Enable “${rule.name}” at ${clock(time)} hub time on ${days.map(title).join(', ')}?\n\nA time within the last three minutes can trigger immediately.`)) return;
+    const list = scenes(), zone = hubOffset(rules);
+    const choice = list.find(r => r.slug === slug) || list[0];
+    const timeField = (label,value,min,max) => `<input inputmode="numeric" maxlength="2" required
+      name="${label}" aria-label="${title(label)}" value="${value}" data-min="${min}" data-max="${max}">`;
+    compose('New schedule', `<section class="schedule-fields">
+        ${nameField('')}
+        <label class="plan-field">Scene<select name="scene">${list.map(r => `<option value="${esc(r.slug)}" ${r===choice?'selected':''}>${esc(r.name)}</option>`).join('')}</select></label>
+        <div class="schedule-clock"><div><span class="lbl">Hub time</span><small>UTC${esc(zone)}</small></div>
+          <div>${timeField('hour','06',1,12)}<b>:</b>${timeField('minute','00',0,59)}</div>
+          <div class="period">${['AM','PM'].map(p => `<label><input type="radio" name="period" value="${p}" ${p==='PM'?'checked':''}><span>${p}</span></label>`).join('')}</div>
+        </div>
+        <div class="repeat-head">Repeat <div>${['Every day','Weekdays','Weekends'].map((s,i) => `<button type="button" data-repeat="${i}">${s}</button>`).join('')}</div></div>
+        <div class="repeat-days">${orderedDays.map(day => `<label><input type="checkbox" name="days" value="${day}" checked><span>${title(day)}</span></label>`).join('')}</div>
+        <p class="preview" aria-live="polite"></p>
+      </section><section class="schedule-check" hidden></section>`,
+      'Review schedule', async data => {
+        const {rule,scene} = read(data);
+        if (!rule.name || !rule.days.length || !rule.time) throw new Error('Enter a name, a valid time and at least one day.');
+        const next = nextRun(rule, zone);
+        if (review.hidden || (next.immediate && !reviewedImmediate)) {
+          reviewedImmediate = next.immediate;
+          review.innerHTML = `<div class="review-time">
+              <span class="lbl">${esc(rule.name)}</span><strong>${clock(rule.time)}</strong>
+              <span>${recurrence(rule.days)} · Hub time</span></div>
+            <div class="review-row">First run <b>${next.label}</b></div>
+            <div class="review-row">Scene <b>${esc(scene.name)}</b></div>
+            ${[...targets(scene)].map(([id,v]) => `<div class="review-row">${esc(friendly(id))}<b>${esc(title(v))}</b></div>`).join('')}
+            ${next.immediate ? '<p class="due-now">This time just passed. Enabling now can run the scene immediately.</p>' : ''}
+            <p class="plan-help">hctl runs these levels while the hub is online. Later edits to the scene won’t change this schedule.</p>`;
+          showStep(true);
+          return;
+        }
         await post('/api/rules',rule,create);
         dialog.close();
         filter = 'time';
+        selectedDay = 0;
         if (state.view !== 'schedules') setView('schedules'); else await loadAgenda();
         toast('Schedule enabled');
-      });
+      }, '<button class="btn" type="button" data-back hidden>Back</button>');
     const form = dialog.querySelector('form');
+    const review = form.querySelector('.schedule-check'), fields = form.querySelector('.schedule-fields');
+    const back = form.querySelector('[data-back]'), submit = form.querySelector('[type=submit]');
+    let reviewedImmediate = false;
+    function showStep(check) {
+      review.hidden = !check;
+      fields.hidden = check;
+      back.hidden = !check;
+      form.querySelector('footer [data-plan=close]').hidden = check;
+      form.querySelector('#composer-title').textContent = check ? 'Review schedule' : 'New schedule';
+      submit.textContent = check ? 'Enable schedule' : 'Review schedule';
+      form.querySelector('[role=alert]').textContent = '';
+      form.querySelector('.compose-body').scrollTop = 0;
+      (check ? back : form.elements.hour).focus();
+    }
+    back.onclick = () => showStep(false);
+    function read(data) {
+      const scene = list.find(r => r.slug === data.get('scene'));
+      const hour = Number(data.get('hour'))%12 + (data.get('period')==='PM'?12:0);
+      const valid = [...form.querySelectorAll('[inputmode]')].every(el => /^\d{1,2}$/.test(el.value) && +el.value >= +el.dataset.min && +el.value <= +el.dataset.max);
+      const time = valid ? String(hour).padStart(2,'0')+':'+data.get('minute').padStart(2,'0') : '';
+      return {scene,rule:{name:data.get('name').trim(),enabled:true,trigger:'schedule',time,days:data.getAll('days'),steps:scene.steps}};
+    }
+    form.querySelectorAll('[inputmode]').forEach(el => {
+      el.onfocus = () => el.select();
+      el.onblur = () => { if (el.value) el.value = el.value.padStart(2,'0'); };
+      el.onkeydown = e => {
+        if (!['ArrowUp','ArrowDown'].includes(e.key)) return;
+        e.preventDefault();
+        let value = +el.value+(e.key === 'ArrowUp'?1:-1);
+        if (value > +el.dataset.max) value = +el.dataset.min;
+        if (value < +el.dataset.min) value = +el.dataset.max;
+        el.value = String(value).padStart(2,'0');
+        form.oninput();
+      };
+    });
+    const presets = form.querySelectorAll('[data-repeat]');
+    presets.forEach((b,i) => b.onclick = () => {
+      form.querySelectorAll('[name=days]').forEach((el,n) => el.checked = i === 0 || (i === 1 ? n < 5 : n >= 5));
+      form.oninput();
+    });
     form.oninput = () => {
-      const scene = list.find(r => r.slug === form.elements.scene.value);
-      dialog.querySelector('.preview').textContent = [...targets(scene)].map(([id,v]) => friendly(id)+' '+v).join(' · ');
+      const {rule, scene} = read(new FormData(form));
+      presets.forEach(b => b.setAttribute('aria-pressed',recurrence(rule.days) === b.textContent));
+      const first = rule.time ? nextRun(rule,zone).label : 'Enter a valid time';
+      form.querySelector('.preview').textContent = `${first} · ${scene.name} · ${count(targets(scene).size,'device')}`;
     };
     form.oninput();
   }
@@ -349,7 +456,7 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
   async function changeRule(id, remove) {
     const rule = hub.rules.find(r => r.slug === id);
     const verb = remove ? 'Delete' : rule.enabled ? 'Pause' : 'Enable';
-    if (!confirm(`${verb} “${rule.name}”?`)) return;
+    if (!await ask({heading:`${verb} “${rule.name}”?`,detail:remove?'The original scene stays in your library.':rule.enabled?'Automatic runs will stop.':'The hub will resume automatic runs.',action:verb+' rule',danger:remove})) return;
     if (remove) await apiJSON('/api/rules?name='+encodeURIComponent(id), {method:'DELETE'});
     else await post('/api/rules/toggle',{name:id,enabled:!rule.enabled});
     await loadAgenda();
@@ -383,5 +490,5 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
     if (state.view === 'schedules') loadAgenda();
     if (state.view === 'scenes') updateScenes();
   }
-  return {view, canCapture, updateScenes};
+  return {view, canCapture, updateScenes, ask};
 }

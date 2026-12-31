@@ -186,6 +186,7 @@
   }
 
   function showAuth(msg = '') {
+    $('#decision').close('cancel');
     $('#composer').close();
     ['#view-overview', '#view-rooms', '#view-cameras', '#view-systems', '#view-scenes', '#view-schedules'].forEach(s => $(s).hidden = true);
     $('#auth-card').hidden = false;
@@ -545,7 +546,14 @@
     const service = {cover:'garage',lock:'locks'}[haDomain(d)] || 'ha';
     if (service !== 'ha' || action === 'run') {
       const msg = action === 'run' ? 'This can operate multiple devices, including doors.' : 'Check that the area is clear.';
-      if (!confirm(`${haLabel(action)} ${haName(d)}?\n${id} · ${d.state}\n\n${msg}`) || haStale()) return;
+      const accepted = await planner.ask({heading:haName(d), detail:msg,
+        note:`${id} · ${haLabel(d.state)}`, action:haLabel(action), icon:action === 'run' ? 'run' : haDomain(d)});
+      if (!accepted) return;
+      const latest = ha?.devices.find(x => x.entity_id === id);
+      if (haStale() || !latest?.actions?.includes(action) || latest.state !== d.state || haPending.has(id)) {
+        toast('Device state changed. Check it before trying again.',true);
+        return;
+      }
     }
     const args = [service,action,id];
     if (service !== 'ha') args.push('--confirm');
@@ -2331,7 +2339,7 @@
       }
     },
     async 'capture-routine'() {
-      const name = window.prompt('Save current active lights as routine name (e.g. Movie Night):');
+      const name = await planner.ask({heading:'Capture lighting', detail:'Save the current lights as a routine.', action:'Save routine', input:true, icon:'light'});
       if (!name || !name.trim()) return;
       try {
         const res = await apiJSON('/api/routines/capture', {
@@ -2357,7 +2365,7 @@
       } catch (e) { toast(e.message, true); }
     },
     async 'rule-test'(rSlug) {
-      if (!confirm('Run this rule now? Its actions will control real devices.')) return;
+      if (!await planner.ask({heading:'Run rule now?',detail:'This will control real devices.',note:rSlug,action:'Run rule'})) return;
       try {
         const res = await apiJSON('/api/rules/test', {
           method: 'POST',

@@ -101,3 +101,44 @@
   .scene-line .seg button{padding:7px 3px;min-width:40px}
   .scene-line input[type=range]{width:22%}
 }
+
+/* Review and confirmation */
+#decision{border:1px solid var(--line2);background:var(--card);color:var(--ink);padding:26px;border-radius:20px;width:min(92vw,410px);margin:auto;box-shadow:0 24px 96px var(--shadow);overflow-wrap:anywhere}
+#decision::backdrop{background:#100e0bab;backdrop-filter:blur(5px)}
+#decision h2{margin:16px 0 8px;font-size:29px}
+#decision .plan-field,#decision small{display:block;margin:12px 0}
+#decision footer{display:flex;justify-content:end;gap:10px;margin-top:24px}
+.decision-icon{display:grid;place-items:center;border-radius:50%;width:44px;height:44px;background:var(--recess);color:var(--bronze)}
+.btn.danger{background:#a64234;color:#fff}
+#decision .btn,#composer footer .btn{min-height:40px}
+.schedule-clock,.repeat-head,.review-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.schedule-clock{padding:14px 18px;border-radius:14px;background:var(--glow);border:1px solid var(--line)}
+.schedule-clock>div:nth-child(2){display:flex;align-items:center;font:400 38px var(--mono);letter-spacing:-.06em}
+.schedule-clock input{width:2em;letter-spacing:-.06em;background:transparent;border:none;border-radius:8px;text-align:center;padding:0}
+.schedule-clock b{font-weight:400;color:var(--bronze)}
+.schedule-clock input:focus{background:var(--recess)}
+.period{background:var(--recess);padding:3px;border-radius:10px}
+.period label,.period span{display:block;position:relative}
+.period span{font-size:12px;padding:6px 14px;border-radius:7px;cursor:pointer}
+.period input{position:absolute;opacity:0}
+.period input:focus-visible+span{outline:2px solid var(--bronze)}
+.period input:checked+span{background:var(--card);color:var(--bronze);box-shadow:0 1px 3px #0002}
+.repeat-head{margin-top:20px;font-size:13px}
+.repeat-head button{color:var(--ink2);font-size:12px;padding:7px}
+.repeat-head button[aria-pressed=true]{color:var(--bronze);font-weight:600}
+.repeat-head+.repeat-days{margin-top:6px}
+.repeat-days span{border:1px solid var(--line)}
+.schedule-fields .preview{margin:18px 0 0;background:transparent;padding:0;color:var(--ink2)}
+.review-time{background:radial-gradient(ellipse at 80% 110%,#995634,transparent 78%),#2c211c;border-radius:14px;padding:22px;color:#fff3e3;overflow-wrap:anywhere}
+.review-time .lbl{color:#ffce9f}
+.review-time strong{font:400 42px/1 var(--serif);display:block;margin:10px 0 5px}
+.review-row{padding:15px 0;border-bottom:1px solid var(--line);color:var(--ink2);overflow-wrap:anywhere}
+.review-row b{font-weight:500;text-align:right;color:var(--ink)}
+.schedule-check p{margin:16px 0 0}
+.due-now{color:var(--bronze)}
+@media(max-width:450px){
+ .schedule-clock{padding:10px 12px}
+ .schedule-clock>div:nth-child(2){font-size:30px}
+ .repeat-head button{font-size:11px;padding:7px 4px}
+ .period span{padding:6px 10px}
+}
