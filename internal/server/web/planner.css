@@ -1,0 +1,103 @@
+/* House calendar */
+.main-nav{max-width:100%;overflow-x:auto;scrollbar-width:none}
+.subhead:has([data-plan]){align-items:center}
+.horizon{isolation:isolate;position:relative;display:grid;text-align:left;padding:30px 4%;width:100%;min-height:170px;gap:9px;
+  border-radius:18px;overflow:hidden;color:#fff5e5;background:radial-gradient(ellipse 32% 180% at calc(100% - 200px) 80%,#da8541,#84462b 46%,transparent 100%),linear-gradient(115deg,#211b19,#43312a)}
+.horizon .lbl{color:#f1c097}
+.horizon strong{font:400 clamp(30px,3vw,43px)/1.08 var(--serif);letter-spacing:-.02em;max-width:68%;overflow-wrap:anywhere}
+.horizon .num{font-size:12px;opacity:.9}
+.horizon svg{position:absolute;right:0;bottom:0;height:170px;color:#ffdfac;mask-image:linear-gradient(90deg,transparent,black 35%);z-index:-1;transition:transform .4s ease}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){.horizon:hover svg{transform:scale(1.04)}}
+.plan-days,.repeat-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:16px}
+.plan-days button,.repeat-days span{border-radius:12px;color:var(--ink2);font-size:12px;font-weight:500;transition:background-color .18s;padding:12px 0}
+.plan-days button:hover,.scene-rooms button:hover,.plan-row summary:hover,.room-pick:hover{background:var(--recess)}
+.plan-days b{display:block;color:var(--ink);font:400 30px/1 var(--serif);margin:7px 0}
+.plan-days i{display:flex;gap:3px;height:4px;justify-content:center}
+.plan-days em{height:4px;width:4px;background:currentColor;border-radius:50%;opacity:.55}
+.plan-days [aria-pressed=true],.plan-days [aria-pressed=true]:hover,.repeat-days input:checked+span{background:var(--ink);color:var(--canvas)}
+.plan-days [aria-pressed=true] b{color:inherit}
+.plan-days [aria-pressed=true] em{background:var(--amber);opacity:1}
+.plan-bar,.plan-detail,.scene-tile div,#composer header,#composer footer,.room-pick,.scene-line,.scene-line label{display:flex;align-items:center;gap:12px}
+.plan-bar{justify-content:space-between;flex-wrap:wrap;margin:26px 0 14px}
+.plan-list,.scene-tile,.scene-rooms button{border:1px solid var(--line);border-radius:16px;background:var(--card);overflow:hidden}
+.plan-row{--rail:120px;--mark:38px;--space:22px}
+.plan-row+.plan-row{border-top:1px solid var(--line)}
+.plan-row summary{list-style:none;cursor:pointer;display:grid;align-items:center;gap:18px;grid-template-columns:var(--rail) var(--mark) minmax(0,1fr) auto 8px;padding:18px var(--space)}
+.plan-row summary::-webkit-details-marker{display:none}
+.plan-row summary:after{content:"";border:solid var(--ink2);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);width:6px;height:6px}
+.plan-row[open] summary:after{transform:rotate(225deg)}
+.plan-row time,.owner{font:12px var(--mono);color:var(--ink2)}
+.plan-row time{font-size:14px;color:var(--ink)}
+.plan-mark{position:relative;display:grid;place-items:center;height:var(--mark);background:color-mix(in srgb,var(--bronze) 10%,var(--card));border-radius:50%;color:var(--bronze)}
+.plan-row.elapsed .plan-mark,.plan-row.paused .plan-mark{color:var(--ink2);background:var(--recess)}
+.plan-row strong{font-size:15px;font-weight:600}
+.plan-row small,.scene-rooms small{display:block;margin-top:3px}
+.plan-row span,.scene-tile,.scene-rooms span,.scene-line label,.preview{overflow-wrap:anywhere}
+.plan-detail{align-items:start;flex-wrap:wrap;padding:0 var(--space) 22px calc(var(--space) + var(--rail) + var(--mark) + 36px);color:var(--ink2);font-size:13px}
+.plan-detail :is(p,small){width:100%;overflow-wrap:anywhere}
+.plan-detail p{line-height:1.8}
+/* Scene library and editor */
+.scene-grid,.scene-rooms{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));gap:14px}
+.scene-tile{padding:22px;background:radial-gradient(ellipse at 100% 0%,color-mix(in srgb,var(--bronze) 13%,var(--card)),var(--card) 70%);display:flex;flex-direction:column}
+.scene-tile h2{margin:10px 0}
+.scene-tile p{flex:1;display:flex;flex-wrap:wrap;gap:8px 16px;color:var(--ink2);margin-bottom:20px;font-size:13px}
+.scene-tile b{color:var(--bronze);font-family:var(--mono)}
+.scene-rooms{margin:20px 0}
+.scene-rooms button{padding:18px;display:flex;align-items:center;gap:16px;text-align:left}
+.scene-rooms button span{flex:1;font-weight:600}
+.scene-rooms svg{color:var(--bronze)}
+#composer{margin:auto;width:min(560px,96vw);max-height:94dvh;background:var(--card);color:var(--ink);border-radius:20px;border:1px solid var(--line2);box-shadow:0 25px 90px var(--shadow);padding:0}
+#composer::backdrop{background:#120e0b88;backdrop-filter:blur(6px)}
+#composer form{display:flex;flex-direction:column;max-height:92dvh}
+#composer header,#composer footer{padding:18px 24px;justify-content:space-between;border-bottom:1px solid var(--line)}
+#composer header button{font-size:24px;color:var(--ink2)}
+#composer footer{justify-content:flex-end;border-bottom:0;border-top:1px solid var(--line);flex-wrap:wrap}
+#composer footer small{color:var(--err);flex-basis:100%}
+#composer footer small:empty{display:none}
+#composer .remove{margin-right:auto;color:var(--err)}
+.compose-body{overflow:auto;padding:22px 24px;overscroll-behavior:contain}
+.plan-field{display:grid;gap:6px;margin-bottom:16px;font-size:13px}
+.plan-field input,.plan-field select{background:var(--canvas);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-width:0;width:100%;font-size:16px}
+.plan-field input[type=time]{font:26px var(--mono)}
+.plan-help,.preview{font-size:13px;color:var(--ink2)}
+.room-pick{width:100%;justify-content:space-between;margin-top:18px;padding:8px 0;font:500 20px var(--serif)}
+.room-pick small{font:12px var(--sans);color:var(--bronze)}
+.scene-line{padding:10px 0;border-top:1px solid var(--line);color:var(--ink2)}
+.scene-line label{flex:1;cursor:pointer}
+.scene-line.chosen{color:var(--ink)}
+.scene-line input{accent-color:var(--bronze);cursor:pointer}
+.scene-line input[type=checkbox]{width:18px;height:18px;flex-shrink:0}
+.scene-line input[type=range]{width:25%;height:24px}
+.scene-line .seg button{min-width:48px;padding:6px;justify-content:center}
+.repeat-days label{position:relative;cursor:pointer}
+.repeat-days input{position:absolute;opacity:0}
+.repeat-days input:focus-visible+span{outline:2px solid var(--bronze)}
+.repeat-days span{display:block;text-align:center;background:var(--canvas)}
+.preview{padding:14px;background:var(--glow);color:var(--ink);border-radius:10px;margin:16px 0}
+@media(max-width:760px){
+  .main-nav button{padding:8px 4px;font-size:12px}
+  .main-nav .cnt{display:none}
+  .horizon{padding:21px 18px;min-height:146px;background:radial-gradient(ellipse 50% 130% at 86% 85%,#cf773a,#38211c 82%)}
+  .horizon svg{height:105px;right:-65px;mask-image:linear-gradient(90deg,transparent 40%,black 72%)}
+  .horizon .num{font-size:10px;max-width:70%}
+  .plan-days,.repeat-days{gap:3px}
+  .plan-days button{font-size:11px}
+  .plan-days b{font-size:24px}
+  .plan-row{--rail:68px;--mark:30px;--space:10px}
+  .plan-row time{font-size:11px}
+  .plan-row strong{font-size:13px}
+  .plan-row small{font-size:11px}
+  .plan-row .owner{display:none}
+  .plan-row.paused strong:before{content:"Paused · ";color:var(--ink2)}
+  .plan-row summary{grid-template-columns:var(--rail) var(--mark) minmax(0,1fr) 9px;gap:8px}
+  .plan-mark svg{width:17px}
+  .plan-detail{padding:0 14px 16px}
+  .plan-bar .seg{width:100%}
+  .plan-bar .seg button{flex:1;padding:8px 4px;justify-content:center}
+  #composer{margin:auto auto 0;border-radius:20px 20px 0 0;width:100vw;max-width:100vw}
+  #composer header,#composer footer,.compose-body{padding:14px;gap:7px}
+  #composer footer{padding-bottom:max(14px,env(safe-area-inset-bottom))}
+  .scene-line,.scene-line label{font-size:13px;gap:6px}
+  .scene-line .seg button{padding:7px 3px;min-width:40px}
+  .scene-line input[type=range]{width:22%}
+}

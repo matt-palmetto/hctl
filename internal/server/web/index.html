@@ -15,6 +15,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/planner.css">
 <script src="/theme.js"></script>
 </head>
 <body>
@@ -28,6 +29,8 @@
       <button class="on" role="tab" aria-selected="true" data-a="view|overview">Overview</button>
       <button role="tab" aria-selected="false" data-a="view|rooms">Rooms <span class="cnt num" id="nav-rooms-cnt"></span></button>
       <button role="tab" aria-selected="false" data-a="view|cameras">Cameras <span class="cnt num" id="nav-cams-cnt"></span></button>
+      <button role="tab" aria-selected="false" data-a="view|scenes" hidden>Scenes</button>
+      <button role="tab" aria-selected="false" data-a="view|schedules">Schedules</button>
       <button role="tab" aria-selected="false" data-a="view|systems">Systems</button>
     </nav>
     <div class="status">
@@ -92,6 +95,10 @@
   <!-- VIEW 4: SYSTEMS -->
   <section id="view-systems" class="subview" hidden></section>
 
+  <section id="view-scenes" class="subview" hidden></section>
+  <section id="view-schedules" class="subview" hidden></section>
+  <dialog id="composer" aria-labelledby="composer-title"></dialog>
+
   <!-- AUTH FALLBACK -->
   <section class="card auth-card" id="auth-card" hidden>
     <span class="lbl">Authentication</span>
@@ -107,6 +114,7 @@
 
 <div class="lightbox" id="lightbox" hidden></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/planner.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

@@ -41,7 +41,7 @@ func newWebHandler() http.Handler {
 				_, _ = w.Write(b)
 			}
 			return
-		case "/style.css", "/app.js", "/theme.js", "/icon.svg":
+		case "/planner.css", "/planner.js", "/style.css", "/app.js", "/theme.js", "/icon.svg":
 			fileServer.ServeHTTP(w, r)
 			return
 		case "/manifest.webmanifest":

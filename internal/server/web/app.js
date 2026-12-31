@@ -186,7 +186,8 @@
   }
 
   function showAuth(msg = '') {
-    ['#view-overview', '#view-rooms', '#view-cameras', '#view-systems'].forEach(s => $(s).hidden = true);
+    $('#composer').close();
+    ['#view-overview', '#view-rooms', '#view-cameras', '#view-systems', '#view-scenes', '#view-schedules'].forEach(s => $(s).hidden = true);
     $('#auth-card').hidden = false;
     const err = $('#auth-err');
     err.textContent = msg;
@@ -434,7 +435,8 @@
         [name,haName(d),d.entity_id].some(s => s.toLowerCase().includes(query)));
       if (!items.length) return '';
       const on = items.filter(d => d.state === 'on').length;
-      return `<article class="room-card"><header class="ha-row"><h3>${esc(name)}</h3><small>${on ? on + ' on' : ''}</small></header>
+      return `<article class="room-card"><header class="ha-row"><h3>${esc(name)}</h3>
+        ${all && items.some(planner.canCapture) ? `<button class="ha-link" data-plan="capture" data-room="${esc(name)}">+ Scene</button>` : `<small>${on ? on + ' on' : ''}</small>`}</header>
         ${items.map(d => {
           const lit = ['playing','on'].includes(d.state);
           const bad = ['unavailable','unknown','missing'].includes(d.state);
@@ -528,6 +530,7 @@
       }
     } finally {
       haLoading = false;
+      planner.updateScenes();
       if (ha && $('#auth-card').hidden) {
         rLede();
         $('#nav-rooms-cnt').textContent = haRooms().length + state.rooms.length;
@@ -599,6 +602,7 @@
 
     $('#nav-rooms-cnt').textContent = (state.rooms.length + haRooms().length) || '';
     $('#view-nav [data-a="view|cameras"]').hidden = !!state.inv?.ha?.configured && !state.cams.length;
+    $('#view-nav [data-a="view|scenes"]').hidden = !state.inv?.ha?.configured;
     $('#nav-cams-cnt').textContent = state.cams.length ? String(state.cams.length) : '';
     $('#view-nav').querySelectorAll('button').forEach(b => {
       const on = b.dataset.a === `view|${state.view}`;
@@ -613,11 +617,13 @@
     }
 
     const rEl = $('#routines');
-    if (state.routines.length || state.rooms.length) {
+    if (state.routines.length || state.rooms.length || state.inv?.ha?.configured) {
       rEl.hidden = false;
       rEl.innerHTML = state.routines.map(r =>
         `<button class="key${state.runningRoutine === r.slug ? ' on' : ''}" data-a="routine|${esc(r.slug)}"${state.runningRoutine ? ' disabled' : ''}><i></i>${esc(r.name)}</button>`
-      ).join('') + `<button class="key subtle" data-a="capture-routine" title="Save current room lights as a routine">+ Capture</button>`;
+      ).join('') +
+        (state.rooms.length ? '<button class="key subtle" data-a="capture-routine" title="Save current room lights as a routine">+ Capture</button>' : '') +
+        (state.inv?.ha?.configured ? '<button class="key subtle" data-plan="capture">+ Scene</button>' : '');
     } else {
       rEl.hidden = true;
     }
@@ -1486,7 +1492,7 @@
   const CHART_COLORS = ['var(--bronze)', 'var(--slate)', 'var(--sage)', '#A3769D'];
 
   async function loadMessanaHistory(forceRefresh = false) {
-    if (!state.inv?.messana?.configured || !state.climate?.zones?.length) return;
+    if (!state.inv?.messana?.configured) return;
     const mg = state.mGraph;
     mg.loading = true;
     renderMessanaGraphCard();
@@ -2074,6 +2080,9 @@
     $('#view-rooms').hidden = state.view !== 'rooms';
     $('#view-cameras').hidden = state.view !== 'cameras';
     $('#view-systems').hidden = state.view !== 'systems';
+    $('#view-scenes').hidden = state.view !== 'scenes';
+    $('#view-schedules').hidden = state.view !== 'schedules';
+    planner.view();
     if (state.view === 'overview') { rArrival(); rPool(); rOverviewRooms(); rOverviewAudio(); renderHA(); }
     else if (state.view === 'rooms') rRoomsView();
     else if (state.view === 'cameras') rCamerasView();
@@ -2081,7 +2090,7 @@
   }
 
   function setView(v) {
-    if (!['overview', 'rooms', 'cameras', 'systems'].includes(v)) v = 'overview';
+    if (!['overview', 'rooms', 'cameras', 'scenes', 'schedules', 'systems'].includes(v)) v = 'overview';
     if (v === state.view) return;
     if (state.view === 'overview') stopNestWebRTC();
     if (state.view === 'cameras') stopWallStreams();
@@ -2227,13 +2236,14 @@
       }
       state.info = info;
       state.routines = rtResp.routines || [];
+      state.revisions = rtResp.revisions || {};
       $('#auth-card').hidden = true;
 
       if (hubState?.inventory) applyHubState(hubState);
       else ingestInventory(await hctlExec(['inventory', '--json'], { parseJSON: true, silent: true }));
 
       const hash = location.hash.replace(/^#/, '');
-      if (['rooms', 'cameras', 'systems'].includes(hash)) state.view = hash;
+      if (['rooms', 'cameras', 'scenes', 'schedules', 'systems'].includes(hash)) state.view = hash;
       renderCurrentView();
 
       const pending = [refreshHA()];
@@ -2347,6 +2357,7 @@
       } catch (e) { toast(e.message, true); }
     },
     async 'rule-test'(rSlug) {
+      if (!confirm('Run this rule now? Its actions will control real devices.')) return;
       try {
         const res = await apiJSON('/api/rules/test', {
           method: 'POST',
@@ -2838,5 +2849,6 @@
   setInterval(tickClock, 15000);
   setInterval(refreshHA, 8000);
   document.addEventListener('visibilitychange', refreshHA);
+  const planner = createPlanner({ state, apiJSON, toast, esc, haDevices, haStale, haName, haIcon, refreshHA, rHeader, setView });
   boot(false);
 })();
