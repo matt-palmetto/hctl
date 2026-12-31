@@ -91,22 +91,43 @@ hctl commands only. Protect the underlying HA token separately.
 
 ### Scenes and schedules
 
-In **Scenes**, capture a room or select individual lights and switches.
-Saving stores an hctl routine. Running sends a single Home Assistant
-`scene.apply` request after checking that every target is allowed and online.
-The CLI equivalent is `hctl ha apply light.desk=35% switch.lamp=off`.
+In **Scenes**, select a room to capture its current lights and switches.
+Adjust the checked devices and save. The hub stores a one-step routine.
+Saving leaves the room unchanged. **Run scene** applies the saved levels.
 
-**Schedules** combines hctl rules with a read-only view of HA automations.
-Set `HCTL_HA_UI_URL` to the browser-facing HA origin to enable edit links.
-The hub needs permission to read automation configurations. Hub users see
-names, times, last triggers and recognized actions, including access schedules.
-Templates and unavailable definitions have no predicted run time. Conditions
-can prevent an action. Only the next solar event has an exact time.
+```bash
+# With light.desk and switch.lamp in HCTL_HA_CONTROL
+hctl routines save "Reading" -- ha apply light.desk=35% switch.lamp=off
+hctl routines run reading
+hctl ha verify light.desk=on switch.lamp=off
+```
 
-Scheduling a scene saves an independent copy of its levels as an hctl rule.
-It runs in the hub's local time while the hub is online. Editing or deleting
-the original scene leaves that copy intact. Keep the hub and HA in the same
-time zone. Leave existing HA schedules in HA to avoid duplicate triggers.
+`ha apply` accepts 1–128 distinct lights or switches. Use `on` or `off` for
+either, or `1%` through `100%` for dimmable lights. Before sending a single
+`scene.apply` request, hctl checks the current allowlist and reads one state
+snapshot. A missing, offline or incompatible target stops the whole request.
+Home Assistant can still report success before every device responds.
+
+**Schedules** shows the next seven days of timed triggers. Select a marker
+to inspect overlapping entries, **Access** for recognized door and lock
+actions, or **Events** for triggers without a fixed time.
+
+| Source | How to change it | What runs |
+| --- | --- | --- |
+| Home Assistant | Edit the automation in HA | HA evaluates its own triggers and conditions. |
+| Scene scheduled in the dashboard | Choose **Schedule**, set hub time and days, then review and enable | The hub saves a copy of the levels. Editing or deleting the scene leaves this rule intact. |
+| Rule created with `--routine` | Edit the named routine | The hub looks up the routine each time the rule fires. |
+
+The hub must be online for its rules to run. Enabling a rule within three
+minutes after its scheduled time can run it immediately. Use the same time
+zone on the hub and HA. Avoid scheduling the same action in both places.
+
+The HA agenda is read-only. The hub token needs permission to read automation
+definitions. Hub users can see names, triggers, last run times and recognized
+actions. Conditions can prevent a run. Templates and unavailable definitions
+have no predicted time. Solar times use the next event reported by HA.
+Set `HCTL_HA_UI_URL` to the browser-facing origin (for example,
+`https://home.example.org`) to link to the HA editor and integration pages.
 
 ### Garage doors and locks
 
