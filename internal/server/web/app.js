@@ -394,6 +394,8 @@
   const haPending = new Map();
   const haDomain = d => d.entity_id.split('.')[0];
   const haName = d => d.name || d.entity_id;
+  let devicesByID = new Map();
+  const haDevice = id => devicesByID.get(id);
   const haDevices = (...domains) => (ha?.devices || []).filter(d => domains.includes(haDomain(d)));
   const haStale = () => haFailed || !ha || Date.now() - Date.parse(ha.at) > 30000;
   const haLabel = s => String(s).replaceAll('_', ' ').replace(/^./, x => x.toUpperCase());
@@ -515,9 +517,10 @@
     haLoading = true;
     try {
       ha = await apiJSON('/api/ha');
+      devicesByID = new Map(ha.devices.map(d => [d.entity_id, d]));
       haFailed = false;
       for (const [id,pending] of haPending) {
-        const device = ha.devices.find(d => d.entity_id === id);
+        const device = haDevice(id);
         if (device?.state === pending.target) {
           haPending.delete(id);
           toast(haName(device)+' · '+haLabel(device.state));
@@ -544,7 +547,7 @@
   }
 
   async function haAction(action,id) {
-    const d = ha?.devices.find(x => x.entity_id === id);
+    const d = haDevice(id);
     if (!d || haStale() || !d.actions?.includes(action) || haPending.has(id)) return;
     const service = {cover:'garage',lock:'locks'}[haDomain(d)] || 'ha';
     if (service !== 'ha' || action === 'run') {
@@ -552,7 +555,7 @@
       const accepted = await planner.ask({heading:haName(d), detail:msg,
         note:`${id} · ${haLabel(d.state)}`, action:haLabel(action), icon:action === 'run' ? 'run' : haDomain(d)});
       if (!accepted) return;
-      const latest = ha?.devices.find(x => x.entity_id === id);
+      const latest = haDevice(id);
       if (haStale() || !latest?.actions?.includes(action) || latest.state !== d.state || haPending.has(id)) {
         toast('Device state changed. Check it before trying again.',true);
         return;
@@ -2430,7 +2433,9 @@
     async routine(rtSlug) {
       state.runningRoutine = rtSlug; rHeader();
       try {
-        const res = await apiJSON('/api/routines/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: rtSlug }) });
+        const headers = { 'Content-Type': 'application/json' };
+        if (state.revisions[rtSlug]) headers['If-Match'] = state.revisions[rtSlug];
+        const res = await apiJSON('/api/routines/run', { method: 'POST', headers, body: JSON.stringify({ name: rtSlug }) });
         toast(`hctl routines run ${rtSlug}${res.ok ? '' : ' (partial)'}`, !res.ok);
         boot(true);
       } catch (e) { toast(`routine ${rtSlug} — ${e.message}`, true); }
@@ -2860,6 +2865,6 @@
   setInterval(tickClock, 15000);
   setInterval(refreshHA, 8000);
   document.addEventListener('visibilitychange', refreshHA);
-  const planner = createPlanner({ state, apiJSON, toast, esc, haDevices, haStale, haName, haIcon, refreshHA, rHeader, setView });
+  const planner = createPlanner({ state, apiJSON, toast, esc, haDevice, haDevices, haStale, haName, haIcon, refreshHA, rHeader, setView });
   boot(false);
 })();

@@ -1,5 +1,5 @@
 // Both planners use the hub's existing routine and rule stores.
-function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, haIcon, refreshHA, rHeader, setView}) {
+function createPlanner({state, apiJSON, toast, esc, haDevice, haDevices, haStale, haName, haIcon, refreshHA, rHeader, setView}) {
   const calendar = document.querySelector('#view-schedules');
   const library = document.querySelector('#view-scenes');
   const dialog = document.querySelector('#composer');
@@ -10,13 +10,13 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
     method:'POST', headers:{'Content-Type':'application/json', ...headers}, body:JSON.stringify(body)
   });
   const create = { 'If-None-Match':'*' };
-  const canCapture = d => /^(light|switch)\./.test(d.entity_id) && d.actions?.includes('on') &&
+  const canCapture = d => /^(light|switch)\./.test(d?.entity_id) && d.actions?.includes('on') &&
     d.actions.includes('off') && ['on','off'].includes(d.state);
   const devices = () => haDevices('light','switch').filter(canCapture);
   const isScene = r => r.steps?.length === 1 && r.steps[0][0] === 'ha' && r.steps[0][1] === 'apply';
   const scenes = () => state.routines.filter(isScene);
   const targets = r => new Map(r.steps[0].slice(2).map(arg => arg.split('=')));
-  const friendly = id => haDevices(id.split('.')[0]).find(d => d.entity_id === id)?.name || title(id.split('.').pop());
+  const friendly = id => haDevice(id)?.name || title(id.split('.').pop());
   const area = d => d.area || 'Unassigned';
   let agenda, hub, selectedDay = 0, filter = 'time', generation = 0;
   let busy = false;
@@ -27,6 +27,11 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
     return suffix === 'Z' ? '+00:00' : suffix;
   }
   function local(instant, zone) {
+    // Some browsers only support named zones in Intl.DateTimeFormat.
+    if (/^[+-]/.test(zone)) {
+      const origin = Date.parse('1970-01-01T00:00:00'+zone);
+      return new Date(new Date(instant).getTime() - origin).toISOString().slice(0,19).split('T');
+    }
     return new Intl.DateTimeFormat('sv-SE', {timeZone:zone, dateStyle:'short', timeStyle:'medium'})
       .format(new Date(instant)).split(' ');
   }
@@ -36,11 +41,11 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
   }
   function ruleEntry(r) {
     const trigger = r.trigger === 'sun' ? {kind:r.sun_event, offset:(r.offset_min || 0)*60} :
-      r.trigger === 'schedule' ? {kind:'time', at:r.time+':00'} : {kind:r.kind || 'event'};
+      r.trigger === 'schedule' ? {kind:'time', at:r.time.padStart(5,'0')+':00'} : {kind:r.kind || 'event'};
     const actions = isScene(r) ? [...targets(r)].map(([id,value]) => `${friendly(id)} · ${value}`) :
       [r.routine, ...(r.steps || []).map(step => step.slice(0,2).join(' '))].filter(Boolean);
     return {name:r.name, slug:r.slug, enabled:r.enabled, last:r.last_fired,
-      triggers:[{...trigger, days:r.days}], actions};
+      triggers:[{...trigger, days:r.days?.map(d => d.toLowerCase())}], actions};
   }
   function events() {
     const items = [...(agenda?.items || []), ...(hub?.rules || []).map(ruleEntry)];
@@ -48,8 +53,8 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
       .map(t => {
         const sun = ['sunrise','sunset'].includes(t.kind);
         const actions = item.actions || [];
-        const access = actions.some(a => /^(lock|cover|alarm_control_panel)\./.test(a));
-        const icon = access ? (actions.some(a => a.startsWith('lock.')) ? 'lock' : 'cover') :
+        const access = actions.some(a => /^(lock|cover|alarm_control_panel)\.|^(garage|locks|august|adt) /.test(a));
+        const icon = access ? (actions.some(a => /^(lock\.|locks |august )/.test(a)) ? 'lock' : 'cover') :
           actions.some(a => a.startsWith('media_player.')) ? 'media_player' : actions.some(a => /^(light|switch)\./.test(a)) ? 'light' : 'run';
         const offset = t.offset ? ` ${t.offset > 0 ? '+' : '−'}${Math.abs(t.offset)/60}m` : '';
         const label = sun ? title(t.kind)+offset : t.kind === 'time' ? '' : title(t.kind);
@@ -68,7 +73,7 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
     const owner = r.slug ? 'hctl' : 'Home Assistant';
     const actions = (r.actions || []).map(a => r.slug ? a : actionLabel(a));
     const note = [label, actions[0], actions.length > 1 ? '+'+(actions.length-1) : '', r.conditional ? 'Conditional' : ''].filter(Boolean).join(' · ');
-    const last = r.last && !isNaN(Date.parse(r.last)) ? new Date(r.last).toLocaleString('en-US',{timeZone:zone,dateStyle:'medium',timeStyle:'short'}) : '';
+    const last = r.last && !isNaN(Date.parse(r.last)) ? local(r.last,zone).join(' ') : '';
     return `<details class="plan-row${past?' elapsed':''}${r.enabled?'':' paused'}">
       <summary>
         <time>${at ? clock(at) : e.timed ? title(t.kind) : 'Event'}</time>
@@ -181,7 +186,8 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
       ? timeline(rows,now,next,nextDay) : {};
     const visible = active?.events || rows;
     const hubZone = hubOffset(hub);
-    const zoneNote = hubZone && agenda && local(Date.now(),hubZone).join() !== local(Date.now(),zone).join()
+    const instant = Date.now();
+    const zoneNote = hubZone && agenda && local(instant,hubZone).join() !== local(instant,zone).join()
       ? `<p role="alert">Hub rules use hub time (UTC${esc(hubZone)}). Home Assistant uses ${esc(zone)}.</p>` : '';
     calendar.innerHTML = `<header class="subhead"><div><span class="lbl">${esc(agenda?.zone || (zone ? 'Hub · UTC'+zone : 'Local time'))} · ${clock(now.slice(0,5))}</span><h1>Schedules</h1></div>
       <button class="btn primary" data-plan="schedule" ${!state.inv?.ha?.configured ? 'hidden' : ''} ${!hub ? 'disabled' : ''}>+ New schedule</button></header>
@@ -223,7 +229,7 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
     const entries = scene ? [...targets(scene)] : [];
     const levels = entries.map(([,v]) => v === 'off' ? 0 : v === 'on' ? 100 : parseInt(v));
     const light = levels.length ? Math.max(...levels)/100 : 0.7;
-    const unavailable = haStale() || entries.some(([id]) => !devices().some(d => d.entity_id === id));
+    const unavailable = haStale() || entries.some(([id]) => !canCapture(haDevice(id)));
     const id = esc(scene?.slug);
     return `${saved.length>1 ? `<div class="scene-picker">${saved.map(r =>
       `<button data-plan="select-scene" data-id="${esc(r.slug)}" aria-pressed="${scene===r}">${esc(r.name)}</button>`).join('')}</div>` : ''}
@@ -353,9 +359,11 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
     const list = devices().sort((a,b) => area(a).localeCompare(area(b)));
     if (haStale() || !list.length) throw new Error('Waiting for current lights and switches.');
     const picked = r ? targets(r) : new Map();
-    const missing = [...picked.keys()].filter(id => !list.some(d => d.entity_id === id));
+    const missing = [...picked.keys()].filter(id => !canCapture(haDevice(id)));
     if (missing.length) throw new Error('Unavailable · '+missing.map(friendly).join(', '));
     const editing = r && !copy;
+    // Keep the revision that supplied the editor, even if the page refreshes.
+    const headers = editing ? match(r) : create;
     const rows = list.map((d,i) => {
       const level = d.brightness ? Math.max(1,Math.round(d.brightness*100/255)) : 100;
       const value = picked.get(d.entity_id) || (d.dimmable && d.state === 'on' && d.brightness ? level+'%' : d.state);
@@ -374,7 +382,7 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
         if (!picked.size) throw new Error('Choose at least one device.');
         if (haStale()) throw new Error('Current state unavailable.');
         const steps = [['ha','apply', ...[...picked].map(([id,value]) => id+'='+value)]];
-        await post('/api/routines',{name:data.get('name'),steps},editing ? match(r) : create);
+        await post('/api/routines',{name:data.get('name'),steps},headers);
         await reloadLibrary('Scene saved',data.get('name').trim());
         if (scheduleAfter) {
           const saved = scenes().find(scene => scene.name === data.get('name').trim());
@@ -401,11 +409,11 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
       sync(i,line.dataset.value);
     });
     dialog.querySelectorAll('.room-pick').forEach(b => b.onclick = () => {
-      const members = lines.filter((line,i) => area(list[i]) === b.dataset.room);
-      const include = members.some(line => !line.querySelector('input').checked);
-      for (const line of members) {
-        line.querySelector('input').checked = include;
-        sync(lines.indexOf(line),line.dataset.value);
+      const members = [...lines.keys()].filter(i => area(list[i]) === b.dataset.room);
+      const include = members.some(i => !lines[i].querySelector('input').checked);
+      for (const i of members) {
+        lines[i].querySelector('input').checked = include;
+        sync(i,lines[i].dataset.value);
       }
     });
     if (editing) {
@@ -413,7 +421,7 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
       dialog.querySelector('.remove').onclick = async () => {
         if (busy || !await ask({heading:`Delete “${r.name}”?`,detail:'Scheduled copies stay active.',action:'Delete scene',danger:true,icon:'light'})) return;
         try {
-          await apiJSON('/api/routines?name='+encodeURIComponent(r.slug),{method:'DELETE',headers:match(r)});
+          await apiJSON('/api/routines?name='+encodeURIComponent(r.slug),{method:'DELETE',headers});
           await reloadLibrary('Scene deleted');
         } catch (e) { dialog.querySelector('[role=alert]').textContent = e.message; }
       };
@@ -582,7 +590,9 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
   async function changeRule(id, remove) {
     const rule = hub.rules.find(r => r.slug === id);
     const verb = remove ? 'Delete' : rule.enabled ? 'Pause' : 'Enable';
-    if (!await ask({heading:`${verb} “${rule.name}”?`,detail:remove?'The original scene stays in your library.':rule.enabled?'Automatic runs will stop.':'The hub will resume automatic runs.',action:verb+' rule',danger:remove})) return;
+    const note = !remove && !rule.enabled && rule.trigger !== 'event'
+      ? 'A trigger within the last three minutes may run immediately.' : '';
+    if (!await ask({note, heading:`${verb} “${rule.name}”?`,detail:remove?'The original scene stays in your library.':rule.enabled?'Automatic runs will stop.':'The hub will resume automatic runs.',action:verb+' rule',danger:remove})) return;
     if (remove) await apiJSON('/api/rules?name='+encodeURIComponent(id), {method:'DELETE'});
     else await post('/api/rules/toggle',{name:id,enabled:!rule.enabled});
     await loadAgenda();
