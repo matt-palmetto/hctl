@@ -1,4 +1,4 @@
-name: Package hctl for Apple Silicon
+name: Package hctl for hub and desktop
 on:
   push:
     branches: [package/darwin-arm64]
@@ -27,6 +27,17 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: hctl-darwin-arm64
+          path: dist/hctl*
+          if-no-files-found: error
+          retention-days: 7
+      - name: Build Linux hub
+        run: |
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 bash bin/build
+          cd dist
+          sha256sum hctl | tee hctl.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hctl-linux-amd64
           path: dist/hctl*
           if-no-files-found: error
           retention-days: 7
