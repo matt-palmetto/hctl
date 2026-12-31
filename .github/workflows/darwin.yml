@@ -10,13 +10,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ec55b54642dee38d9a38c47568b0279200b68671
+          ref: 4187383f568dc34962227efda00f5c3e6a8e1059
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
       - name: Check embedded JavaScript
-        run: node --check internal/server/web/app.js
+        run: node --check internal/server/web/app.js && node --check internal/server/web/planner.js
       - name: Build and checksum
         run: |
           set -eu
@@ -43,12 +43,20 @@ jobs:
             try {
               for (const width of [390, 1440]) {
                 const page = await browser.newPage({viewport:{width,height:900}});
-                const errors = [], calls = [];
-                page.on('pageerror', e => errors.push(e.message));
+                const errors = [], calls = [], routines = [], rules = [];
+                let history = 0;
+                const items = [
+                  {name:'Secure the entry',enabled:true,triggers:[{kind:'time',at:'01:00:00'}],actions:['lock.lock lock.side'],link:'https://demo.invalid/edit/1'},
+                  {name:'Morning lights',enabled:true,triggers:[{kind:'time',at:'06:30:00'}],actions:['light.turn_on light.desk']},
+                  {name:'Open the studio',enabled:true,triggers:[{kind:'time',at:'08:30:00'}],actions:['lock.unlock lock.side'],conditional:true},
+                  {name:'Finish the day',enabled:true,triggers:[{kind:'sunset',offset:-900}],actions:['scene.turn_on scene.dusk']},
+                  {name:'Arrive home',enabled:true,triggers:[{kind:'zone_enter'}]},
+                ];
+                page.on('pageerror', e => {console.error(e.message); errors.push(e.message)});
                 const devices = [
                   {entity_id:'cover.bay',name:'Workshop',state:'closed',actions:['open'],platform:'demo'},
                   {entity_id:'lock.side',name:'Side',state:'unlocked',actions:['lock'],platform:'demo'},
-                  {entity_id:'light.desk',name:'Desk',area:'Study',state:'off',actions:['on','off']},
+                  {entity_id:'light.desk',name:'Desk',dimmable:true,area:'Study',state:'off',actions:['on','off']},
                   {entity_id:'script.movie',name:'Movie',state:'off',actions:['run']},
                 ];
                 await page.route('**/*', r => {
@@ -57,9 +65,17 @@ jobs:
                   const p = u.pathname;
                   if (!p.startsWith('/api/')) return r.fulfill({path:path.join('internal/server/web',p==='/'?'index.html':p)});
                   if (p==='/api/exec') calls.push(r.request().postDataJSON().args);
+                  if (p==='/api/messana/history') history++;
+                  if (r.request().method()==='POST') {
+                    if (p==='/api/routines') routines.push({...r.request().postDataJSON(),slug:'dusk'});
+                    if (p==='/api/rules') rules.push({...r.request().postDataJSON(),slug:'evening'});
+                  }
                   const json = ({
+                    '/api/ha/schedules':{at:new Date().toISOString(),zone:'America/Chicago',items},
+                    '/api/rules':{rules,local_time:new Date().toISOString()},
+                    '/api/routines':{routines,revisions:{dusk:'demo'}},
                     '/api/info':{house_name:'Sample'},
-                    '/api/state':{inventory:{ha:{configured:true}}},
+                    '/api/state':{inventory:{ha:{configured:true},messana:{configured:width===1440}}},
                     '/api/ha':{at:new Date().toISOString(), devices, incidents:[{integration:'demo',entry_state:'setup_retry',affected:[{entity_id:'sensor.temp',state:'unavailable'}]}]},
                     '/api/exec':{exit_code:0,stdout:''},
                   })[p] || {};
@@ -85,6 +101,38 @@ jobs:
                 await page.locator('.ha-issue summary').click();
                 await page.locator('.ha-issue .ha-row').waitFor();
                 await fits();
+                assert.equal(history,width===1440 ? 1 : 0);
+                await page.getByRole('tab',{name:'Schedules'}).click();
+                await page.locator('.plan-row').first().waitFor();
+                assert.equal(await page.locator('.plan-row').count(),4);
+                await fits();
+                await page.screenshot({path:'agenda-'+width+'.png',fullPage:true});
+                await page.locator('[data-plan=filter][data-id=access]').click();
+                assert.equal(await page.locator('.plan-row').count(),2);
+                await page.locator('.plan-row summary').first().click();
+                await page.getByText('Edit in Home Assistant',{exact:false}).waitFor();
+                await page.locator('[data-plan=filter][data-id=events]').click();
+                assert.equal(await page.locator('.plan-row').count(),1);
+                await page.getByRole('tab',{name:'Scenes'}).click();
+                await page.locator('.scene-rooms button').first().click();
+                await page.locator('dialog [name=name]').fill('Dusk');
+                await page.locator('dialog input[type=range]').fill('35');
+                await fits();
+                await page.screenshot({path:'scene-'+width+'.png'});
+                await page.locator('dialog [type=submit]').click();
+                await page.locator('.scene-tile [data-plan=schedule]').click();
+                assert.deepEqual(routines[0].steps,[['ha','apply','light.desk=35%']]);
+                await page.locator('dialog [name=name]').fill('Evening');
+                await page.locator('dialog [type=time]').fill('18:15');
+                await page.locator('dialog .repeat-days label').first().click();
+                await page.screenshot({path:'schedule-'+width+'.png'});
+                page.once('dialog', d=>d.accept());
+                await page.locator('dialog [type=submit]').click();
+                await page.locator('dialog').waitFor({state:'hidden'});
+                assert.equal(rules[0].time,'18:15');
+                assert.equal(rules[0].days.length,6);
+                assert.deepEqual(rules[0].steps,routines[0].steps);
+                assert.equal(calls.length,1);
                 assert.deepEqual(errors,[]);
                 await page.close();
                 console.log('Controller passed at width',width);
@@ -92,3 +140,10 @@ jobs:
             } finally {await browser.close();}
           })().catch(e=>{console.error(e);process.exitCode=1;});
           JS
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-ui
+          path: '*.png'
+          retention-days: 2
