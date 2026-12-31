@@ -218,34 +218,95 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
     drawAgenda();
   }
 
+  let currentScene, scriptTab = false, scriptQuery = '', libraryHTML;
+  function sceneStage(scene, saved) {
+    const entries = scene ? [...targets(scene)] : [];
+    const levels = entries.map(([,v]) => v === 'off' ? 0 : v === 'on' ? 100 : parseInt(v));
+    const light = levels.length ? Math.max(...levels)/100 : 0.7;
+    const unavailable = haStale() || entries.some(([id]) => !devices().some(d => d.entity_id === id));
+    const id = esc(scene?.slug);
+    return `${saved.length>1 ? `<div class="scene-picker">${saved.map(r =>
+      `<button data-plan="select-scene" data-id="${esc(r.slug)}" aria-pressed="${scene===r}">${esc(r.name)}</button>`).join('')}</div>` : ''}
+      <article class="scene-tile" style="--level:${light}">
+        <img class="scene-art" src="/room.svg" alt="">
+        <div class="scene-focus">
+          <span class="lbl">${scene ? 'Scene preview · '+count(entries.length,'device') : 'Lighting & outlets'}</span>
+          <h2>${scene ? esc(scene.name) : 'Save the mood'}</h2>
+          ${scene ? `<div class="saved-levels">${entries.map(([id,v],i) =>
+            `<span><i style="--fill:${levels[i]}%"></i>${esc(friendly(id))} <b>${esc(title(v))}</b></span>`).join('')}</div>` :
+            '<p>Choose a room below to capture its lighting, or start with a blank scene.</p>'}
+          <div class="stage-controls">
+            ${scene ? `<button class="btn" data-plan="run" data-id="${id}" ${unavailable || state.runningRoutine ? 'disabled' : ''}>${haIcon('run')}${state.runningRoutine===scene.slug?'Running…':'Run scene'}</button>
+            <button class="btn" data-plan="edit" data-id="${id}">Edit</button>
+            <button class="btn" data-plan="schedule" data-id="${id}" ${unavailable?'disabled':''}>Schedule</button>` :
+            `<button class="btn" data-plan="capture" ${unavailable?'disabled':''}>+ New scene</button>`}
+          </div>
+          ${scene && unavailable ? '<small>Waiting for all devices to be available.</small>' : ''}
+        </div>
+      </article>`;
+  }
+
+  function captureRooms(list) {
+    const rooms = new Map();
+    for (const d of list) {
+      if (!rooms.has(area(d))) rooms.set(area(d),[]);
+      rooms.get(area(d)).push(d);
+    }
+    return `<div class="plan-bar"><h2>Capture a room</h2><small>Start with the current levels</small></div>
+      <div class="scene-rooms">${[...rooms].map(([room,members]) => {
+        const on = members.filter(d => d.state === 'on').length;
+        const rings = members.map((d,i) => {
+          const y = 30-(d.state==='off' ? 4 : d.brightness ? Math.max(6,d.brightness/10) : 25);
+          return `<rect x="${i*9}" y="${y}" width="5" height="${30-y}" rx="2.5" opacity="${d.state==='on'?1:0.38}"/>`;
+        }).join('');
+        return `<button data-plan="capture" data-room="${esc(room)}" ${haStale()?'disabled':''}>
+          <svg aria-hidden="true" width="64" height="30" viewBox="0 0 ${Math.max(members.length*9,64)} 30" fill="currentColor">${rings}</svg>
+          <span>${esc(room)}</span><small>${on ? on+' of '+members.length+' on' : count(members.length,'device')+' · Off'}</small>
+          <b aria-hidden="true">+</b></button>`;
+      }).join('') || '<small>No controllable lights or switches available.</small>'}</div>`;
+  }
+
+  function filterScripts() {
+    let matches = 0;
+    for (const b of library.querySelectorAll('.script-list button')) {
+      b.hidden = !b.textContent.toLowerCase().includes(scriptQuery.trim().toLowerCase());
+      if (!b.hidden) matches++;
+    }
+    library.querySelector('.script-empty').hidden = !!matches;
+  }
+
   function updateScenes() {
     if (state.view !== 'scenes' || !document.querySelector('#auth-card').hidden || dialog.open) return;
-    const saved = scenes(), rooms = [...new Set(devices().map(area))];
+    const saved = scenes(), list = devices();
+    const scene = saved.find(r => r.slug === currentScene) || saved[0];
     const scripts = haDevices('scene','script').filter(d => d.actions?.includes('run'));
-    const html = `<header class="subhead"><div><span class="lbl">Lighting & outlets</span><h1>Scenes</h1></div>
-      <button class="btn primary" data-plan="capture" ${haStale() || !rooms.length ? 'disabled' : ''}>+ New scene</button></header>
-      <div class="scene-grid">${saved.map(r => `<article class="scene-tile">
-        <span class="lbl">${count(targets(r).size,'device')}</span>
-        <h2>${esc(r.name)}</h2>
-        <p>${[...targets(r)].map(([id,v]) => `<span>${esc(friendly(id))} <b>${esc(v)}</b></span>`).join('')}</p>
-        <div><button class="btn primary" data-plan="run" data-id="${esc(r.slug)}" ${haStale() || state.runningRoutine ? 'disabled' : ''}>Run</button>
-        <button class="btn" data-plan="edit" data-id="${esc(r.slug)}">Edit</button>
-        <button class="btn" data-plan="schedule" data-id="${esc(r.slug)}">Schedule</button></div>
-      </article>`).join('')}</div>
-      <div class="plan-bar"><h2>Capture a room</h2></div>
-      <p class="lede">Start with the current levels. Saving leaves the room as it is.</p>
-      <div class="scene-rooms">${rooms.map(room => `<button data-plan="capture" data-room="${esc(room)}" ${haStale()?'disabled':''}>
-        ${haIcon('light')}<span>${esc(room)}<small>${count(devices().filter(d => area(d) === room).length,'device')}</small></span>+</button>`).join('') ||
-        '<small>No controllable lights or switches available.</small>'}</div>
-      ${scripts.length ? `<div class="plan-bar"><h2>Home Assistant</h2></div><div class="ha-keys">
-        ${scripts.map(d => `<button class="key" data-a="ha|run|${esc(d.entity_id)}" ${haStale() || ['on','unavailable','missing'].includes(d.state)?'disabled':''}>${haIcon('run')}${esc(haName(d))}</button>`).join('')}
-      </div>` : ''}`;
-    if (html !== libraryHTML) {
-      library.innerHTML = html;
-      libraryHTML = html;
+    const browse = scriptTab && scripts.length;
+    const html = `<header class="subhead"><div><span class="lbl">Lighting & routines</span><h1>Scenes</h1></div>
+      <div class="seg scene-source">
+        <button data-plan="library" aria-pressed="${!browse}" class="${!browse?'on':''}">My scenes <small>${saved.length}</small></button>
+        ${scripts.length ? `<button data-plan="scripts" aria-pressed="${!!browse}" class="${browse?'on':''}">Home Assistant <small>${scripts.length}</small></button>` : ''}
+      </div>
+      ${saved.length || browse ? `<button class="btn primary" data-plan="capture" ${haStale() || !list.length ? 'disabled' : ''}>+ New scene</button>` : ''}
+      </header>
+      ${browse ? `<input type="search" id="script-query" aria-label="Search scripts and scenes" placeholder="Search scripts and scenes">
+        <div class="script-list">${scripts.map(d => `<button data-a="ha|run|${esc(d.entity_id)}" ${haStale() || ['on','unavailable','missing'].includes(d.state)?'disabled':''}>
+          ${haIcon('run')}<span>${esc(haName(d))}</span><small>${esc(title(d.entity_id.split('.')[0]))}</small></button>`).join('')}</div>
+          <p class="script-empty" hidden>No matches</p>` : sceneStage(scene,saved)+captureRooms(list)}`;
+    if (html === libraryHTML) return;
+    const prior = library.querySelector('#script-query');
+    const focused = prior && prior === document.activeElement;
+    library.innerHTML = libraryHTML = html;
+    if (browse) {
+      const input = library.querySelector('#script-query');
+      input.value = scriptQuery;
+      input.oninput = () => { scriptQuery = input.value; filterScripts(); };
+      filterScripts();
+      if (focused) {
+        input.focus({preventScroll:true});
+        input.setSelectionRange(prior.selectionStart,prior.selectionEnd);
+      }
     }
   }
-  let libraryHTML;
   function compose(heading, body, submit, save, extra = '') {
     dialog.innerHTML = `<form>
       <header><h2 id="composer-title">${heading}</h2><button type="button" data-plan="close" aria-label="Close">×</button></header>
@@ -268,12 +329,14 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
   const nameField = (name, locked = false) => `<label class="plan-field">Name<input maxlength="80" name="name" required
     value="${esc(name)}" placeholder="Evening glow" ${locked?'readonly':'autofocus'}></label>`;
 
-  async function reloadLibrary(message) {
+  async function reloadLibrary(message, name) {
     dialog.close();
     try {
       const result = await apiJSON('/api/routines');
       state.routines = result.routines || [];
       state.revisions = result.revisions || {};
+      scriptTab = false;
+      currentScene = scenes().find(r => r.name === name)?.slug;
       setView('scenes');
       rHeader();
       updateScenes();
@@ -312,7 +375,7 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
         if (haStale()) throw new Error('Current state unavailable.');
         const steps = [['ha','apply', ...[...picked].map(([id,value]) => id+'='+value)]];
         await post('/api/routines',{name:data.get('name'),steps},editing ? match(r) : create);
-        await reloadLibrary('Scene saved');
+        await reloadLibrary('Scene saved',data.get('name').trim());
         if (scheduleAfter) {
           const saved = scenes().find(scene => scene.name === data.get('name').trim());
           if (saved) await schedule(saved.slug);
@@ -532,6 +595,8 @@ function createPlanner({state, apiJSON, toast, esc, haDevices, haStale, haName, 
     const scene = scenes().find(r => r.slug === id);
     try {
       switch (plan) {
+        case 'scripts': case 'library': scriptTab = plan === 'scripts'; updateScenes(); break;
+        case 'select-scene': currentScene = id; updateScenes(); break;
         case 'capture': editScene(null,room); break;
         case 'edit': editScene(scene); break;
         case 'run': await run(scene); break;
