@@ -1163,9 +1163,10 @@ func newHandlerFull(cfg ServeConfig, store *Store, events *EventHub, stateHub *S
 				}
 			}
 			writeJSON(w, http.StatusOK, map[string]any{
-				"rules":   rules.List(),
-				"sunrise": sunriseStr,
-				"sunset":  sunsetStr,
+				"rules":      rules.List(),
+				"local_time": time.Now(),
+				"sunrise":    sunriseStr,
+				"sunset":     sunsetStr,
 			})
 		case http.MethodPost:
 			var req Rule
@@ -1173,7 +1174,11 @@ func newHandlerFull(cfg ServeConfig, store *Store, events *EventHub, stateHub *S
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
 				return
 			}
-			if err := rules.Save(req); err != nil {
+			if err := rules.save(req, r.Header.Get("If-None-Match") == "*"); err != nil {
+				if errors.Is(err, errRuleExists) {
+					writeJSON(w, http.StatusPreconditionFailed, map[string]string{"error": err.Error()})
+					return
+				}
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 				return
 			}

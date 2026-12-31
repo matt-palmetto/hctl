@@ -114,7 +114,13 @@ func (re *RuleEngine) List() []Rule {
 	return list
 }
 
+var errRuleExists = errors.New("a rule with this name already exists")
+
 func (re *RuleEngine) Save(r Rule) error {
+	return re.save(r, false)
+}
+
+func (re *RuleEngine) save(r Rule, createOnly bool) error {
 	r.Name = strings.TrimSpace(r.Name)
 	if r.Name == "" {
 		return errors.New("rule name is required")
@@ -159,6 +165,9 @@ func (re *RuleEngine) Save(r Rule) error {
 	updated := false
 	for i := range list {
 		if list[i].Slug == r.Slug {
+			if createOnly {
+				return errRuleExists
+			}
 			if r.LastFired == "" {
 				r.LastFired = list[i].LastFired
 			}

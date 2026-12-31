@@ -179,6 +179,15 @@ func TestRulesAndTimelineHTTP(t *testing.T) {
 		t.Fatalf("save rule failed: %d %s", w.Code, w.Body.String())
 	}
 
+	req = httptest.NewRequest(http.MethodPost, "/api/rules", strings.NewReader(`{"name":"Sunset","trigger":"schedule","time":"18:25","alert_title":"New"}`))
+	req.Header.Set("Authorization", "Bearer secret")
+	req.Header.Set("If-None-Match", "*")
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusPreconditionFailed || re.List()[0].Trigger != "sun" {
+		t.Fatalf("would overwrite an existing rule: %d %s", w.Code, w.Body.String())
+	}
+
 	req = httptest.NewRequest(http.MethodPost, "/api/rules/toggle", strings.NewReader(`{"name":"sunset","enabled":false}`))
 	req.Header.Set("Authorization", "Bearer secret")
 	w = httptest.NewRecorder()
