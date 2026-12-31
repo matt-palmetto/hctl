@@ -10,11 +10,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 266029a78822efe83d3d7bbf3366ce22eddf37a8
+          ref: 34dd3659153ac01195da9b35a7efca29a373b5f7
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Check embedded JavaScript
+        run: node --check internal/server/web/app.js
       - name: Build and checksum
         run: |
           set -eu
