@@ -10,7 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 091e56f5830233ca32d4f96cb728f9c2a02ac8fb
+          ref: a3cd24450ba3a1ad5ad439e16640908c41c4c882
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
@@ -127,6 +127,13 @@ jobs:
                 await fits();
                 await page.screenshot({path:'scene-'+width+'.png'});
                 await page.locator('dialog [type=submit]').click();
+                await page.locator('.scene-tile [data-plan=schedule]').waitFor();
+                await page.locator('.scene-art').evaluate(img=>img.decode());
+                await page.screenshot({path:'library-'+width+'.png'});
+                await page.locator('[data-plan=scripts]').click();
+                await page.locator('#script-query').fill('movie');
+                assert.equal(await page.locator('.script-list button:visible').count(),1);
+                await page.locator('[data-plan=library]').click();
                 await page.locator('.scene-tile [data-plan=schedule]').click();
                 assert.deepEqual(routines[0].steps,[['ha','apply','light.desk=35%']]);
                 await page.locator('dialog [name=name]').fill('Evening');
