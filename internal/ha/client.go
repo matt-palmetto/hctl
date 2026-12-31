@@ -136,8 +136,10 @@ type Entity struct {
 }
 
 type State struct {
-	Class    string `json:"device_class,omitempty"`
-	Features int    `json:"-"`
+	Class      string `json:"device_class,omitempty"`
+	Features   int    `json:"-"`
+	Dimmable   bool   `json:"dimmable,omitempty"`
+	Brightness int    `json:"brightness,omitempty"`
 	Entity
 	State       string `json:"state"`
 	LastChanged string `json:"last_changed,omitempty"`
@@ -192,17 +194,27 @@ func decodeState(dec *json.Decoder) (State, error) {
 		State       *string `json:"state"`
 		LastChanged string  `json:"last_changed"`
 		Attrs       struct {
-			Class    string `json:"device_class"`
-			Features int    `json:"supported_features"`
-			Name     string `json:"friendly_name"`
-			Unit     string `json:"unit_of_measurement"`
+			Class      string   `json:"device_class"`
+			Features   int      `json:"supported_features"`
+			Modes      []string `json:"supported_color_modes"`
+			Brightness int      `json:"brightness"`
+			Name       string   `json:"friendly_name"`
+			Unit       string   `json:"unit_of_measurement"`
 		} `json:"attributes"`
 	}
 	if err := dec.Decode(&row); err != nil || row.State == nil || !validID.MatchString(row.ID) {
 		return State{}, errors.New("invalid Home Assistant state")
 	}
+	dimmable := domain(row.ID) == "light" && slices.ContainsFunc(row.Attrs.Modes, func(mode string) bool {
+		switch mode {
+		case "brightness", "color_temp", "hs", "rgb", "rgbw", "rgbww", "white", "xy":
+			return true
+		}
+		return false
+	})
 	return State{
 		Class: row.Attrs.Class, Features: row.Attrs.Features,
+		Dimmable: dimmable, Brightness: row.Attrs.Brightness,
 		Entity:      Entity{ID: row.ID, Name: row.Attrs.Name},
 		State:       *row.State,
 		LastChanged: row.LastChanged,

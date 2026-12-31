@@ -23,6 +23,7 @@ hctl ha diagnose
 hctl ha verify <entity_id=state> ...
 hctl ha on|off <light.*|switch.*|fan.*>
 hctl ha run <scene.*|script.*>
+hctl ha apply light.id=35% switch.id=off
 
 Set HCTL_HA_URL and HCTL_HA_TOKEN. Writes require exact entity IDs in
 HCTL_HA_CONTROL (comma-separated). All commands accept --json.`
@@ -52,6 +53,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	switch args[0] {
+	case "apply":
+		return c.apply(ctx, args[1:], out, asJSON)
 	case "diagnose":
 		if len(args) != 1 {
 			return errors.New(usage)
@@ -141,11 +144,14 @@ func (c client) call(ctx context.Context, action, id string) error {
 	default:
 		return errors.New("unsupported service action")
 	}
-	payload, err := json.Marshal(map[string]string{"entity_id": id})
+	return c.postService(ctx, domain(id)+"/"+service, map[string]string{"entity_id": id})
+}
+func (c client) postService(ctx context.Context, path string, dataIn any) error {
+	payload, err := json.Marshal(dataIn)
 	if err != nil {
 		return err
 	}
-	body, err := c.request(ctx, "services/"+domain(id)+"/"+service, bytes.NewReader(payload))
+	body, err := c.request(ctx, "services/"+path, bytes.NewReader(payload))
 	if err != nil {
 		return err
 	}
@@ -173,6 +179,7 @@ func Complete(args []string) {
 			{Value: "health", Desc: "Unavailable, unknown and missing targets"},
 			{Value: "on", Desc: "Turn on"},
 			{Value: "off", Desc: "Turn off"},
+			{Value: "apply", Desc: "Apply a lighting scene"},
 			{Value: "run", Desc: "Start a script or activate a scene"},
 		})
 		return

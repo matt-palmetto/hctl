@@ -318,3 +318,28 @@ func TestWebUIAndTailscaleAuth(t *testing.T) {
 		t.Fatalf("expected exec allowlist error after passing CSRF, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestRoutineEditorConflicts(t *testing.T) {
+	st, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Routine{Name: "Reading", Slug: "reading", Steps: [][]string{{"lutron", "light", "on", "desk"}}}
+	if err := st.saveRoutine(r, "", true); err != nil {
+		t.Fatal(err)
+	}
+	rev := r.revision()
+	r.Steps[0][2] = "off"
+	if err := st.saveRoutine(r, "", true); err != errRoutineChanged {
+		t.Fatal("duplicate create:", err)
+	}
+	if err := st.saveRoutine(r, rev, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.saveRoutine(r, rev, false); err != errRoutineChanged {
+		t.Fatal("stale update:", err)
+	}
+	if ok, err := st.deleteRoutine(r.Slug, rev); ok || err != errRoutineChanged {
+		t.Fatal("stale delete:", err)
+	}
+}

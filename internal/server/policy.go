@@ -82,7 +82,7 @@ func IsPhysicalEntryAction(args []string) bool {
 		return sub == "open" || sub == "close" || sub == "lock" || sub == "unlock"
 	case "ha":
 		// Even a scene or switch can indirectly operate a physical entry.
-		return sub == "run" || sub == "on" || sub == "off"
+		return sub == "apply" || sub == "run" || sub == "on" || sub == "off"
 	case "august":
 		return sub == "unlock" || sub == "unlatch"
 	case "ring":

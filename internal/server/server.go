@@ -991,15 +991,23 @@ func newHandlerFull(cfg ServeConfig, store *Store, events *EventHub, stateHub *S
 			if list == nil {
 				list = []Routine{}
 			}
-			writeJSON(w, http.StatusOK, map[string]any{"routines": list})
+			revisions := make(map[string]string, len(list))
+			for _, rt := range list {
+				revisions[rt.Slug] = rt.revision()
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"routines": list, "revisions": revisions})
 		case http.MethodPost:
 			var req Routine
 			if err := json.NewDecoder(io.LimitReader(r.Body, 256*1024)).Decode(&req); err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
 				return
 			}
-			err := store.SaveRoutine(req)
+			err := store.saveRoutine(req, r.Header.Get("If-Match"), r.Header.Get("If-None-Match") == "*")
 			audit.RecordWithSource("api:"+principal, "hctl", "routines", []string{"save", req.Name}, 0, err)
+			if errors.Is(err, errRoutineChanged) {
+				writeJSON(w, http.StatusPreconditionFailed, map[string]string{"error": err.Error()})
+				return
+			}
 			if err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 				return
@@ -1007,8 +1015,12 @@ func newHandlerFull(cfg ServeConfig, store *Store, events *EventHub, stateHub *S
 			writeJSON(w, http.StatusOK, map[string]any{"saved": true, "routines": store.RoutineNames()})
 		case http.MethodDelete:
 			name := r.URL.Query().Get("name")
-			ok, err := store.DeleteRoutine(name)
+			ok, err := store.deleteRoutine(name, r.Header.Get("If-Match"))
 			audit.RecordWithSource("api:"+principal, "hctl", "routines", []string{"delete", name}, 0, err)
+			if errors.Is(err, errRoutineChanged) {
+				writeJSON(w, http.StatusPreconditionFailed, map[string]string{"error": err.Error()})
+				return
+			}
 			if err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
@@ -1034,6 +1046,10 @@ func newHandlerFull(cfg ServeConfig, store *Store, events *EventHub, stateHub *S
 		rt, ok := store.GetRoutine(req.Name)
 		if !ok {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "routine not found"})
+			return
+		}
+		if rev := r.Header.Get("If-Match"); rev != "" && rev != rt.revision() {
+			writeJSON(w, http.StatusPreconditionFailed, map[string]string{"error": errRoutineChanged.Error()})
 			return
 		}
 		cctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
