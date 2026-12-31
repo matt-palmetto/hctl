@@ -27,20 +27,10 @@ func runDoctor(ctx context.Context, forceLocal bool, houseOverride string, args 
 
 	// 1. Hub / mode check
 	if !forceLocal {
-		var h remote.House
-		var ok bool
-		if houseOverride != "" {
-			var err error
-			h, _, err = remote.HouseBySlug(houseOverride)
-			if err != nil {
-				checks = append(checks, doctorCheck{Name: "hub", Status: "fail", Detail: err.Error()})
-			} else {
-				ok = true
-			}
-		} else {
-			h, ok = remote.ActiveHouse()
-		}
-		if ok {
+		h, _, err := remote.ResolveHouse(houseOverride)
+		if err != nil {
+			checks = append(checks, doctorCheck{Name: "hub", Status: "fail", Detail: err.Error()})
+		} else if h.URL != "" {
 			info, dur, err := remote.CheckHub(ctx, h)
 			if err != nil {
 				checks = append(checks, doctorCheck{Name: "hub:" + h.Name, Status: "fail", Detail: fmt.Sprintf("%s unreachable: %v", h.URL, err)})

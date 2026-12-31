@@ -85,39 +85,52 @@ func PublicView(st Store) PublicStore {
 	return out
 }
 
-// HouseBySlug looks up a configured remote house by slug or name.
-func HouseBySlug(query string) (House, string, error) {
+// ResolveHouse selects an explicit house, then HCTL_REMOTE, then the saved
+// active house. Only a successful result with an empty URL means local mode.
+func ResolveHouse(query string) (House, string, error) {
+	if query == "" {
+		if envURL := os.Getenv("HCTL_REMOTE"); envURL != "" {
+			h := House{
+				Name:  config.EnvOr("HCTL_HOUSE", "remote"),
+				URL:   strings.TrimRight(envURL, "/"),
+				Token: os.Getenv("HCTL_TOKEN"),
+			}
+			return checkedHouse(h, output.Slug(h.Name))
+		}
+	}
+
 	st, err := LoadStrict()
 	if err != nil {
 		return House{}, "", err
 	}
+	if query == "" {
+		if st.Active == "" {
+			return House{}, "", nil
+		}
+		h, ok := st.Houses[st.Active]
+		if !ok {
+			return House{}, "", fmt.Errorf("unknown active house %q (run 'hctl use <house|local>')", st.Active)
+		}
+		return checkedHouse(h, st.Active)
+	}
+
 	slug := output.Slug(query)
-	if h, ok := st.Houses[slug]; ok && h.URL != "" {
-		return h, slug, nil
+	if h, ok := st.Houses[slug]; ok {
+		return checkedHouse(h, slug)
 	}
 	for k, h := range st.Houses {
 		if strings.EqualFold(h.Name, strings.TrimSpace(query)) {
-			return h, k, nil
+			return checkedHouse(h, k)
 		}
 	}
 	return House{}, "", fmt.Errorf("unknown house %q (run 'hctl houses')", query)
 }
 
-// ActiveHouse returns the currently selected remote house, or (House{}, false) when running locally.
-func ActiveHouse() (House, bool) {
-	if envURL := os.Getenv("HCTL_REMOTE"); envURL != "" {
-		return House{
-			Name:  config.EnvOr("HCTL_HOUSE", "remote"),
-			URL:   strings.TrimRight(envURL, "/"),
-			Token: os.Getenv("HCTL_TOKEN"),
-		}, true
+func checkedHouse(h House, slug string) (House, string, error) {
+	if strings.TrimSpace(h.URL) == "" {
+		return House{}, "", fmt.Errorf("house %q has no hub URL", slug)
 	}
-	st := Load()
-	if st.Active == "" {
-		return House{}, false
-	}
-	h, ok := st.Houses[st.Active]
-	return h, ok && h.URL != ""
+	return h, slug, nil
 }
 
 func newHTTPClient(timeout time.Duration) *http.Client {
@@ -431,31 +444,17 @@ func RunNotify(ctx context.Context, houseOverride string, args []string) error {
 		}
 	}
 
-	var h House
-	var houseSlug string
-	if houseArg != "" {
-		var err error
-		h, houseSlug, err = HouseBySlug(houseArg)
+	h, houseSlug, err := ResolveHouse(houseArg)
+	if err != nil {
+		return err
+	}
+	if h.URL == "" {
+		cfg, err := server.LoadConfig()
 		if err != nil {
 			return err
 		}
-	} else {
-		st := Load()
-		var ok bool
-		h, ok = ActiveHouse()
-		if ok {
-			houseSlug = st.Active
-			if houseSlug == "" {
-				houseSlug = output.Slug(h.Name)
-			}
-		} else {
-			cfg, err := server.LoadConfig()
-			if err != nil {
-				return err
-			}
-			h = House{Name: cfg.HouseName, URL: "http://" + cfg.Listen, Token: cfg.AuthToken}
-			houseSlug = output.Slug(cfg.HouseName)
-		}
+		h = House{Name: cfg.HouseName, URL: "http://" + cfg.Listen, Token: cfg.AuthToken}
+		houseSlug = output.Slug(cfg.HouseName)
 	}
 
 	// Ensure alert.json exists so the Omarchy plugin FileView watches cleanly with no missing-file warning.

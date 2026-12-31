@@ -111,11 +111,14 @@ func main() {
 parsedFlags:
 
 	if len(args) > 0 && args[0] == "__complete" {
-		if !forceLocal {
-			if h, ok := resolveTargetHouse(houseOverride); ok && len(args) > 1 && !isLocalOnlyCmd(args[1]) {
-				if remote.CompleteRemote(ctx, h, args[1:]) {
-					return
-				}
+		if !forceLocal && len(args) > 1 && !isLocalOnlyCmd(args[1]) {
+			h, _, err := remote.ResolveHouse(houseOverride)
+			if err != nil {
+				return
+			}
+			if h.URL != "" {
+				remote.CompleteRemote(ctx, h, args[1:])
+				return
 			}
 		}
 		handleComplete(args[1:])
@@ -169,14 +172,9 @@ parsedFlags:
 
 	// If targeting a remote house (--house or active house), proxy transparently over Tailscale HTTPS.
 	if !forceLocal {
-		if houseOverride != "" {
-			h, _, err := remote.HouseBySlug(houseOverride)
-			exitIfErr(err, args[1:])
-			code, err := remote.Exec(ctx, h, args)
-			exitIfErr(err, args[1:])
-			os.Exit(code)
-		}
-		if h, ok := remote.ActiveHouse(); ok {
+		h, _, err := remote.ResolveHouse(houseOverride)
+		exitIfErr(err, args[1:])
+		if h.URL != "" {
 			code, err := remote.Exec(ctx, h, args)
 			exitIfErr(err, args[1:])
 			os.Exit(code)
@@ -233,16 +231,6 @@ parsedFlags:
 
 	output.PrintError(fmt.Errorf("unknown service %q (run 'hctl help')", args[0]), false)
 	os.Exit(1)
-}
-
-func resolveTargetHouse(houseOverride string) (remote.House, bool) {
-	if houseOverride != "" {
-		if h, _, err := remote.HouseBySlug(houseOverride); err == nil {
-			return h, true
-		}
-		return remote.House{}, false
-	}
-	return remote.ActiveHouse()
 }
 
 func printOverview(asJSON bool) {
