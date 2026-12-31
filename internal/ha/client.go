@@ -22,6 +22,7 @@ import (
 type client struct {
 	base, token string
 	control     map[string]bool
+	access      map[string]bool
 }
 
 func IsConfigured() bool {
@@ -52,6 +53,16 @@ func newClient() (client, error) {
 				return client{}, errors.New("HCTL_HA_CONTROL requires exact light, switch, fan, scene or script entity IDs")
 			}
 			c.control[id] = true
+		}
+	}
+	c.access = make(map[string]bool)
+	if ids := os.Getenv("HCTL_HA_ACCESS"); ids != "" {
+		for _, id := range strings.Split(ids, ",") {
+			id = strings.TrimSpace(id)
+			if !validID.MatchString(id) || (domain(id) != "cover" && domain(id) != "lock") {
+				return client{}, errors.New("HCTL_HA_ACCESS requires exact lock or garage cover IDs")
+			}
+			c.access[id] = true
 		}
 	}
 	return c, nil
@@ -111,7 +122,7 @@ func actions(d string) []string {
 
 func readable(d string) bool {
 	switch d {
-	case "sensor", "binary_sensor", "climate", "media_player":
+	case "cover", "lock", "sensor", "binary_sensor", "climate", "media_player":
 		return true
 	}
 	return len(actions(d)) > 0
@@ -125,6 +136,8 @@ type Entity struct {
 }
 
 type State struct {
+	Class    string `json:"device_class,omitempty"`
+	Features int    `json:"-"`
 	Entity
 	State       string `json:"state"`
 	LastChanged string `json:"last_changed,omitempty"`
@@ -179,14 +192,17 @@ func decodeState(dec *json.Decoder) (State, error) {
 		State       *string `json:"state"`
 		LastChanged string  `json:"last_changed"`
 		Attrs       struct {
-			Name string `json:"friendly_name"`
-			Unit string `json:"unit_of_measurement"`
+			Class    string `json:"device_class"`
+			Features int    `json:"supported_features"`
+			Name     string `json:"friendly_name"`
+			Unit     string `json:"unit_of_measurement"`
 		} `json:"attributes"`
 	}
 	if err := dec.Decode(&row); err != nil || row.State == nil || !validID.MatchString(row.ID) {
 		return State{}, errors.New("invalid Home Assistant state")
 	}
 	return State{
+		Class: row.Attrs.Class, Features: row.Attrs.Features,
 		Entity:      Entity{ID: row.ID, Name: row.Attrs.Name},
 		State:       *row.State,
 		LastChanged: row.LastChanged,

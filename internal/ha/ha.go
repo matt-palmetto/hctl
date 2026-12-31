@@ -19,6 +19,7 @@ import (
 const usage = `hctl ha sync
 hctl ha status [domain|entity_id]
 hctl ha health [domain]
+hctl ha diagnose
 hctl ha verify <entity_id=state> ...
 hctl ha on|off <light.*|switch.*|fan.*>
 hctl ha run <scene.*|script.*>
@@ -51,6 +52,11 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	switch args[0] {
+	case "diagnose":
+		if len(args) != 1 {
+			return errors.New(usage)
+		}
+		return diagnose(ctx, out, asJSON)
 	case "verify":
 		return c.verify(ctx, args[1:], out, asJSON)
 	case "status", "health":
@@ -122,9 +128,18 @@ func (c client) list(ctx context.Context, filter string, health bool) ([]State, 
 }
 
 func (c client) call(ctx context.Context, action, id string) error {
-	service := "turn_on"
-	if action == "off" {
+	var service string
+	switch action {
+	case "on", "run":
+		service = "turn_on"
+	case "off":
 		service = "turn_off"
+	case "lock", "unlock":
+		service = action
+	case "open", "close":
+		service = action + "_cover"
+	default:
+		return errors.New("unsupported service action")
 	}
 	payload, err := json.Marshal(map[string]string{"entity_id": id})
 	if err != nil {
@@ -154,6 +169,7 @@ func Complete(args []string) {
 			{Value: "sync", Desc: "Refresh entity names"},
 			{Value: "status", Desc: "Read live states"},
 			{Value: "verify", Desc: "Check expected states in one snapshot"},
+			{Value: "diagnose", Desc: "Group affected entities by integration"},
 			{Value: "health", Desc: "Unavailable, unknown and missing targets"},
 			{Value: "on", Desc: "Turn on"},
 			{Value: "off", Desc: "Turn off"},

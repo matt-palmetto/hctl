@@ -60,6 +60,8 @@ var services = []service{
 	{name: "atv", desc: "Apple TVs (Companion via pyatv)", configured: atv.IsConfigured, run: atv.Run, complete: atv.Complete},
 	{name: "adt", desc: "ADT Pulse security alarm & sensors", configured: adt.IsConfigured, run: adt.Run, complete: adt.Complete},
 	{name: "unifi", desc: "Ubiquiti UniFi Network gateway, switches, APs & clients", configured: unifi.IsConfigured, run: unifi.Run, complete: unifi.Complete},
+	{name: "garage", desc: "Garage doors via Home Assistant", configured: ha.IsConfigured, run: ha.Garage.Run, complete: ha.Garage.Complete},
+	{name: "locks", desc: "Door locks via Home Assistant", configured: ha.IsConfigured, run: ha.Locks.Run, complete: ha.Locks.Complete},
 	{name: "ha", desc: "Home Assistant states, lights, switches, fans, scripts & scenes", configured: ha.IsConfigured, run: ha.Run, complete: ha.Complete},
 	{name: "awair", desc: "Awair air quality monitors (CO2, VOC, PM2.5, Local API)", configured: awair.IsConfigured, run: awair.Run, complete: awair.Complete},
 	{name: "kef", desc: "KEF W2 local speakers (LSX II, LS50W II, LS60)", configured: kef.IsConfigured, run: kef.Run, complete: kef.Complete},

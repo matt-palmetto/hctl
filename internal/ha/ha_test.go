@@ -27,6 +27,7 @@ func setup(t *testing.T, handler http.HandlerFunc) {
 	t.Setenv("HCTL_HA_URL", srv.URL+"/prefix/")
 	t.Setenv("HCTL_HA_TOKEN", "test-token")
 	t.Setenv("HCTL_HA_CONTROL", "")
+	t.Setenv("HCTL_HA_ACCESS", "")
 	t.Setenv("HCTL_CACHE_DIR", t.TempDir())
 }
 
@@ -233,7 +234,7 @@ func TestVerifyOneSnapshot(t *testing.T) {
 	if err := run(t.Context(), []string{"verify", "script.movie=off"}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"verify"}, {"verify", "light.desk="}, {"verify", "light.desk=on", "light.desk=off"}, {"verify", "lock.front=open"}} {
+	for _, args := range [][]string{{"verify"}, {"verify", "light.desk="}, {"verify", "light.desk=on", "light.desk=off"}, {"verify", "person.guest=home"}} {
 		if err := run(t.Context(), args, io.Discard); err == nil {
 			t.Errorf("accepted %v", args)
 		}

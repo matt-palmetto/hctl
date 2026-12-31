@@ -24,6 +24,7 @@ import (
 
 	"github.com/dhh/hctl/internal/audit"
 	"github.com/dhh/hctl/internal/config"
+	"github.com/dhh/hctl/internal/ha"
 	"github.com/dhh/hctl/internal/messana"
 	"github.com/dhh/hctl/internal/nest"
 	"github.com/dhh/hctl/internal/output"
@@ -567,6 +568,18 @@ func newHandlerFull(cfg ServeConfig, store *Store, events *EventHub, stateHub *S
 		})
 	}))
 
+	if ha.IsConfigured() {
+		var monitor ha.Monitor
+		mux.HandleFunc("GET /api/ha", auth(func(w http.ResponseWriter, r *http.Request, principal string) {
+			w.Header().Set("Cache-Control", "no-store")
+			snap, err := monitor.Read(r.Context())
+			if err != nil {
+				writeJSON(w, http.StatusBadGateway, map[string]string{"error": "Home Assistant unavailable"})
+				return
+			}
+			writeJSON(w, http.StatusOK, snap)
+		}))
+	}
 	var refreshMu sync.Mutex
 	var lastManualRefresh time.Time
 
