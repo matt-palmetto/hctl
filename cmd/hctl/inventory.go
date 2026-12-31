@@ -536,6 +536,7 @@ func buildInventory() HouseInventory {
 			"hctl ha status [domain|entity_id] [--json]",
 			"hctl ha health [domain] [--json]",
 			"hctl ha diagnose [--json]",
+			"hctl ha schedules [--json]",
 			"hctl ha apply light.id=35% switch.id=off [--json]",
 			"hctl garage status | hctl garage open|close cover.id --confirm",
 			"hctl locks status | hctl locks lock|unlock lock.id --confirm",

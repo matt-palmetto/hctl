@@ -20,6 +20,7 @@ const usage = `hctl ha sync
 hctl ha status [domain|entity_id]
 hctl ha health [domain]
 hctl ha diagnose
+hctl ha schedules
 hctl ha verify <entity_id=state> ...
 hctl ha on|off <light.*|switch.*|fan.*>
 hctl ha run <scene.*|script.*>
@@ -55,6 +56,11 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	switch args[0] {
 	case "apply":
 		return c.apply(ctx, args[1:], out, asJSON)
+	case "schedules":
+		if len(args) != 1 {
+			return errors.New(usage)
+		}
+		return c.schedules(ctx, out, asJSON)
 	case "diagnose":
 		if len(args) != 1 {
 			return errors.New(usage)
@@ -175,6 +181,7 @@ func Complete(args []string) {
 			{Value: "sync", Desc: "Refresh entity names"},
 			{Value: "status", Desc: "Read live states"},
 			{Value: "verify", Desc: "Check expected states in one snapshot"},
+			{Value: "schedules", Desc: "Read Home Assistant automations and time triggers"},
 			{Value: "diagnose", Desc: "Group affected entities by integration"},
 			{Value: "health", Desc: "Unavailable, unknown and missing targets"},
 			{Value: "on", Desc: "Turn on"},

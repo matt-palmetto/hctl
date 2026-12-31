@@ -569,6 +569,16 @@ func newHandlerFull(cfg ServeConfig, store *Store, events *EventHub, stateHub *S
 	}))
 
 	if ha.IsConfigured() {
+		var agenda ha.AgendaCache
+		mux.HandleFunc("GET /api/ha/schedules", auth(func(w http.ResponseWriter, r *http.Request, principal string) {
+			w.Header().Set("Cache-Control", "no-store")
+			a, err := agenda.Read(r.Context(), r.URL.Query().Get("refresh") == "1")
+			if err != nil {
+				writeJSON(w, http.StatusBadGateway, map[string]string{"error": "Could not load Home Assistant schedules"})
+				return
+			}
+			writeJSON(w, http.StatusOK, a)
+		}))
 		var monitor ha.Monitor
 		mux.HandleFunc("GET /api/ha", auth(func(w http.ResponseWriter, r *http.Request, principal string) {
 			w.Header().Set("Cache-Control", "no-store")
