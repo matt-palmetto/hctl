@@ -457,3 +457,37 @@ code{font:12px var(--mono);background:var(--recess);padding:2px 6px;border-radiu
   .duty-bar{display:none}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* Home Assistant uses the same cards, switches and command keys as other services. */
+.ha-line,.ha-row{display:flex;align-items:center;gap:12px;min-width:0}
+.ha-line{justify-content:space-between;color:var(--ink2);font-size:12px;margin:0 0 14px;flex-wrap:wrap}
+.ha-link{color:var(--bronze);padding:6px 0;font-weight:600}
+.ha-entry .sh{border-bottom:1px solid var(--line);padding-bottom:14px}
+.ha-points{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:18px 26px}
+.ha-access-icon,.ha-glyph{display:grid;place-items:center;color:var(--ink2);flex:none}
+.ha-access-icon{width:40px;height:40px;border-radius:13px;background:var(--recess);color:var(--sage)}
+.ha-access-icon.lit{background:color-mix(in srgb,var(--amber) 14%,var(--card))}
+.ha-warn,.ha-glyph.lit,.ha-access-icon.lit{color:var(--bronze)}
+.ha-name{flex:1;min-width:0;font-size:13px;overflow-wrap:anywhere;font-weight:500}
+.ha-name small{display:block;margin-top:3px;font-weight:400}
+.ha-row{min-height:38px}
+header.ha-row{justify-content:space-between;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.ha-glyph svg{width:17px;height:17px}
+.ha-scripts{margin-top:14px;border-block:1px solid var(--line)}
+.ha-scripts summary,.ha-issue summary{padding:14px 0;cursor:pointer}
+.ha-scripts summary{font:500 21px/1.4 var(--serif)}
+.ha-scripts summary small,.ha-issue summary small{margin-left:8px}
+.ha-keys{display:flex;flex-wrap:wrap;gap:12px;padding:0 0 20px}
+.ha-keys svg{width:14px;height:14px;color:var(--bronze)}
+.ha-issue{border-top:1px solid var(--line)}
+.ha-issue summary b{float:right;color:var(--bronze)}
+.ha-issue .ha-row{padding:9px 0;border-top:1px solid var(--line)}
+.ha-issue .ha-row>small{text-align:right;max-width:40%}
+#ha-overview:not([hidden]){margin-bottom:20px}
+@media(max-width:640px){
+ .ha-points{gap:12px}
+ .ha-row{min-height:44px}
+ .ha-row .btn,.ha-keys .key{min-height:40px}
+ .ha-keys{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .ha-keys .key{white-space:normal;text-align:left;height:auto;overflow-wrap:anywhere}
+}

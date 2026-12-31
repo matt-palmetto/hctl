@@ -385,6 +385,168 @@
     if (Array.isArray(st.avr)) state.avr = st.avr;
   }
 
+  /* ---------- Home Assistant ---------- */
+  // Keep HA identity separate from Lutron slugs. All actions travel through
+  // the same audited CLI as a terminal invocation.
+  let ha = null, haLoading = false, haFailed = false;
+  const haPending = new Map();
+  const haDomain = d => d.entity_id.split('.')[0];
+  const haName = d => d.name || d.entity_id;
+  const haDevices = (...domains) => (ha?.devices || []).filter(d => domains.includes(haDomain(d)));
+  const haStale = () => haFailed || !ha || Date.now() - Date.parse(ha.at) > 30000;
+  const haLabel = s => String(s).replaceAll('_', ' ').replace(/^./, x => x.toUpperCase());
+  const haTime = t => t ? new Date(t).toLocaleTimeString([], { hour:'numeric', minute:'2-digit', second:'2-digit' }) : '';
+  const haRooms = () => {
+    const rooms = new Map();
+    for (const d of haDevices('light','switch','fan','media_player')) {
+      const room = d.area || 'Unassigned';
+      if (!rooms.has(room)) rooms.set(room, []);
+      rooms.get(room).push(d);
+    }
+    return [...rooms].sort(([a],[b]) => a === 'Unassigned' ? 1 : b === 'Unassigned' ? -1 : a.localeCompare(b));
+  };
+
+  function haIcon(kind, active = false) {
+    const paths = {
+      cover: '<path d="M2 21V8l10-5 10 5v13M5 21V10h14v11M5 13h14"/>' +
+        (active ? '' : '<path d="M5 16h14M5 19h14"/>'),
+      lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M12 14v3M8 10V7a4 4 0 0 1 8 0' + (active ? '' : 'v3') + '"/>',
+      light: '<path d="M9 17c0-3-4-4-4-9a7 7 0 0 1 14 0c0 5-4 6-4 9zM10 20h4M11 23h2"/>',
+      switch: '<rect x="4" y="2" width="16" height="20" rx="5"/><path d="M9 8v3m6-3v3m-4 5h2"/>',
+      media_player: '<rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8m-6-13 5 3-5 3z"/>',
+      run: '<path d="M6 4l13 8-13 8z"/>',
+    };
+    return `<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round">${paths[kind] || paths.light}</svg>`;
+  }
+
+  function haControl(d, action, toggle = false) {
+    if (haPending.has(d.entity_id)) return '<small role="status">Checking…</small>';
+    if (haStale() || !d.actions?.includes(action) || ['missing','unavailable'].includes(d.state)) return '';
+    const key = 'ha|' + action + '|' + d.entity_id;
+    if (toggle) return sw(d.state === 'on', key, haName(d));
+    return `<button class="btn sm" data-a="${esc(key)}" aria-label="${esc(haLabel(action)+' '+haName(d))}">${esc(haLabel(action))}</button>`;
+  }
+
+  function haRoomCards(all) {
+    const query = all ? state.roomQuery.trim().toLowerCase() : '';
+    return haRooms().map(([name, devices]) => {
+      const items = devices.filter(d => (all || haDomain(d) !== 'media_player' || d.state === 'playing') &&
+        [name,haName(d),d.entity_id].some(s => s.toLowerCase().includes(query)));
+      if (!items.length) return '';
+      const on = items.filter(d => d.state === 'on').length;
+      return `<article class="room-card"><header class="ha-row"><h3>${esc(name)}</h3><small>${on ? on + ' on' : ''}</small></header>
+        ${items.map(d => {
+          const lit = ['playing','on'].includes(d.state);
+          const bad = ['unavailable','unknown','missing'].includes(d.state);
+          const canSwitch = ['on','off'].includes(d.state) && haDomain(d) !== 'media_player';
+          return `<div class="ha-row" title="${esc(d.entity_id)}">
+            <span class="ha-glyph ${lit?'lit':''}">${haIcon(haDomain(d))}</span>
+            <span class="ha-name">${esc(haName(d))}</span>
+            ${canSwitch && haControl(d,d.state === 'on'?'off':'on',true) ||
+              `<small class="${bad?'ha-warn':''}">${esc(haLabel(d.state))}</small>`}</div>`;
+        }).join('')}</article>`;
+    }).join('');
+  }
+
+  function haOverview() {
+    const access = haDevices('cover','lock');
+    const scripts = haDevices('script','scene').filter(d => d.actions?.includes('run'));
+    const rooms = haRoomCards(false);
+    const count = ha.incidents.reduce((n,i) => n + i.affected.length,0);
+    return `<div class="ha-line"><span><i class="dot ${haStale()?'err':''}"></i>${haStale()?'Last known state':'Home Assistant'} · ${esc(haTime(ha.at))}</span>
+      <button class="ha-link" data-a="view|systems">${count ? count + ' entities need attention' : 'Systems'} →</button></div>
+      ${access.length ? `<section class="card ha-entry"><header class="sh"><h2>Doors &amp; locks</h2><span class="sub">Access</span></header>
+        <div class="ha-points">${access.map(d => {
+          const open = ['open','unlocked'].includes(d.state);
+          return `<div class="ha-row"><span class="ha-access-icon ${open?'lit':''}">${haIcon(haDomain(d), open)}</span>
+            <span class="ha-name">${esc(haName(d))}<small class="${open?'ha-warn':''}">${esc(haLabel(d.state))} · ${esc(haLabel(d.platform))}</small></span>
+            ${haControl(d,d.actions?.[0])}</div>`;
+        }).join('')}</div></section>` : ''}
+      ${scripts.length ? `<details class="ha-scripts"><summary>Scripts &amp; scenes <small class="num">${scripts.length}</small></summary>
+        <div class="ha-keys">${scripts.map(d => `<button class="key" data-a="ha|run|${esc(d.entity_id)}" ${haStale()||haPending.has(d.entity_id)||['on','missing','unavailable'].includes(d.state)?'disabled':''}>${haIcon('run')}${esc(haName(d))}</button>`).join('')}</div></details>` : ''}
+      ${rooms ? `<section class="section-block"><div class="block-head"><div><span class="lbl">Home Assistant</span><h2>Rooms</h2></div><button class="btn sm" data-a="view|rooms">All rooms →</button></div><div class="room-grid">${rooms}</div></section>` : ''}`;
+  }
+
+  function haSystems() {
+    return `<header class="sh"><h2>Home Assistant</h2><span class="sub">${haStale()?'Stale':esc(haTime(ha.at))}</span></header>
+      ${ha.registry_stale?'<p class="ha-warn">Registry unavailable. Room and integration labels may be out of date.</p>':''}
+      ${ha.incidents.map(i => `<details class="ha-issue"><summary>${esc(haLabel(i.integration))} <small>${esc(haLabel(i.entry_state || ''))}</small><b class="num">${i.affected.length}</b></summary>
+        ${i.affected.map(d => `<div class="ha-row"><span class="ha-name">${esc(haName(d))}<small>${esc(d.entity_id)}</small></span>
+          <small>${esc(haLabel(d.state))}${d.last_changed ? ' · ' + esc(new Date(d.last_changed).toLocaleString()) : ''}</small></div>`).join('')}</details>`).join('') || '<p>No unavailable, unknown or missing entities.</p>'}`;
+  }
+
+  function renderHA() {
+    if (!ha) return;
+    const el = $('#ha-' + state.view);
+    if (!el) return;
+    el.hidden = false;
+    const html = state.view === 'overview' ? haOverview() : state.view === 'systems' ? haSystems() :
+      haRoomCards(true) || (state.rooms.length ? '' : '<p class="empty-note">No matching rooms.</p>');
+    const open = [...el.querySelectorAll('details[open]')].map(d => d.querySelector('summary').firstChild.textContent);
+    const focus = el.contains(document.activeElement) ? document.activeElement.dataset.a : '';
+    const top = window.scrollY;
+    el.innerHTML = html;
+    for (const d of el.querySelectorAll('details')) d.open = open.includes(d.querySelector('summary').firstChild.textContent);
+    if (focus) el.querySelector(`[data-a="${CSS.escape(focus)}"]`)?.focus({preventScroll:true});
+    if (open.length) window.scrollTo(0,top);
+  }
+
+  async function refreshHA() {
+    if (haLoading || !state.inv?.ha?.configured || document.hidden || !$('#auth-card').hidden) return;
+    haLoading = true;
+    try {
+      ha = await apiJSON('/api/ha');
+      haFailed = false;
+      for (const [id,pending] of haPending) {
+        const device = ha.devices.find(d => d.entity_id === id);
+        if (device?.state === pending.target) {
+          haPending.delete(id);
+          toast(haName(device)+' · '+haLabel(device.state));
+        } else if (Date.now() >= pending.until) {
+          haPending.delete(id);
+          toast('State not confirmed for '+(device ? haName(device) : id),true);
+        }
+      }
+    } catch {
+      haFailed = true;
+      if (!ha) {
+        $('#ha-overview').hidden = false;
+        $('#ha-overview').textContent = 'Home Assistant unavailable. Retrying…';
+      }
+    } finally {
+      haLoading = false;
+      if (ha && $('#auth-card').hidden) {
+        rLede();
+        $('#nav-rooms-cnt').textContent = haRooms().length + state.rooms.length;
+        renderHA();
+      }
+    }
+  }
+
+  async function haAction(action,id) {
+    const d = ha?.devices.find(x => x.entity_id === id);
+    if (!d || haStale() || !d.actions?.includes(action) || haPending.has(id)) return;
+    const service = {cover:'garage',lock:'locks'}[haDomain(d)] || 'ha';
+    if (service !== 'ha' || action === 'run') {
+      const msg = action === 'run' ? 'This can operate multiple devices, including doors.' : 'Check that the area is clear.';
+      if (!confirm(`${haLabel(action)} ${haName(d)}?\n${id} · ${d.state}\n\n${msg}`) || haStale()) return;
+    }
+    const args = [service,action,id];
+    if (service !== 'ha') args.push('--confirm');
+    const target = {open:'open',close:'closed',lock:'locked',unlock:'unlocked'}[action] || action;
+    haPending.set(id,{target,until:Date.now()+45000});
+    renderHA();
+    try {
+      await hctlExec(args);
+      if (action === 'run') {
+        haPending.delete(id);
+        toast('Accepted · '+haName(d));
+      }
+    } catch { haPending.delete(id); }
+    renderHA();
+    setTimeout(refreshHA,2200);
+  }
+
   /* ---------- UI Helpers ---------- */
   const sw = (on, act, label) => `<button class="sw" role="switch" aria-checked="${!!on}" aria-label="${esc(label)}" data-a="${esc(act)}"></button>`;
   const stepper = (act, val, compact = false, display = null) => `<div class="stepper${compact ? ' compact' : ''}"><button data-a="${esc(act)}|-1" aria-label="Lower">−</button><span class="num${display ? ' dim' : ''}">${esc(display ?? (val + '°'))}</span><button data-a="${esc(act)}|1" aria-label="Raise">+</button></div>`;
@@ -422,7 +584,8 @@
       ? `<a class="on" href="/">${esc(house)}</a>` + peers.map(p => `<a href="${esc(p.url)}">${esc(p.name)}</a>`).join('')
       : `<span class="seg-cur">${esc(house)}</span>`;
 
-    $('#nav-rooms-cnt').textContent = state.rooms.length ? String(state.rooms.length) : '';
+    $('#nav-rooms-cnt').textContent = (state.rooms.length + haRooms().length) || '';
+    $('#view-nav [data-a="view|cameras"]').hidden = !!state.inv?.ha?.configured && !state.cams.length;
     $('#nav-cams-cnt').textContent = state.cams.length ? String(state.cams.length) : '';
     $('#view-nav').querySelectorAll('button').forEach(b => {
       const on = b.dataset.a === `view|${state.view}`;
@@ -453,6 +616,17 @@
     if (state.lightsSynced) {
       const on = Object.entries(state.levels).filter(([k, v]) => v > 0 && !/\/shade/i.test(k)).length;
       bits.push(on ? `${on} lights on` : 'all lights off');
+    }
+    if (ha) {
+      const lights = haDevices('light');
+      if (haStale()) bits.push('Home Assistant connection lost');
+      else {
+        if (lights.length) bits.push(lights.filter(d => d.state === 'on').length + ' lights on');
+        const open = haDevices('cover').filter(d => d.state === 'open').length;
+        const unlocked = haDevices('lock').filter(d => d.state === 'unlocked').length;
+        if (open) bits.push(open + (open === 1 ? ' garage door open' : ' garage doors open'));
+        if (unlocked) bits.push(unlocked + (unlocked === 1 ? ' lock unlocked' : ' locks unlocked'));
+      }
     }
     const locks = state.doors.filter(d => d.kind === 'lock');
     if (locks.length) {
@@ -839,6 +1013,13 @@
     if (state.view !== 'rooms') { el.hidden = true; return; }
     el.hidden = false;
 
+    if (!state.rooms.length && state.inv?.ha?.configured) {
+      el.innerHTML = `<div class="subhead"><div><span class="lbl">Home Assistant</span><h1>Rooms</h1></div>
+        <input type="search" class="search" id="room-search" placeholder="Search rooms or devices…" value="${esc(state.roomQuery)}" aria-label="Search rooms or devices"></div>
+        <div class="room-grid" id="ha-rooms"></div>`;
+      renderHA();
+      return;
+    }
     const tabs = [['all', `All (${state.rooms.length})`], ['fav', `Pinned (${state.favRooms.size})`], ...state.floors.map(f => [f, f])];
     const q = state.roomQuery.trim().toLowerCase();
     const visible = sortRoomsByOrder(state.rooms.filter(r => {
@@ -863,8 +1044,10 @@
         <div class="seg">${tabs.map(([k, n]) => `<button class="${!q && state.roomFloor === k ? 'on' : ''}" data-a="rfloor|${esc(k)}">${esc(n)}</button>`).join('')}</div>
         <input type="search" class="search" id="room-search" placeholder="Search rooms…" value="${esc(state.roomQuery)}" aria-label="Search rooms">
       </div>
+      <div class="room-grid" id="ha-rooms" hidden></div>
       <div class="room-grid">${visible.length ? visible.map(renderRoomCard).join('') : `<p class="empty-note">No rooms match “${esc(state.roomQuery)}”.</p>`}</div>
     `;
+    renderHA();
   }
 
   /* ---------- VIEW 3: CAMERAS WALL ---------- */
@@ -1272,6 +1455,7 @@
         </div>
       </div>
       <div class="sys-grid">
+        <section id="ha-systems" class="card" hidden></section>
         ${zones.length ? `<section class="card" id="sys-climate-graph" style="--acc:var(--slate)"></section>` : ''}
         ${rulesCard}
         ${unifiCard}
@@ -1283,6 +1467,7 @@
         ${auditCard}
       </div>
     `;
+    renderHA();
     if (zones.length) renderMessanaGraphCard();
   }
 
@@ -1876,7 +2061,7 @@
     $('#view-rooms').hidden = state.view !== 'rooms';
     $('#view-cameras').hidden = state.view !== 'cameras';
     $('#view-systems').hidden = state.view !== 'systems';
-    if (state.view === 'overview') { rArrival(); rPool(); rOverviewRooms(); rOverviewAudio(); }
+    if (state.view === 'overview') { rArrival(); rPool(); rOverviewRooms(); rOverviewAudio(); renderHA(); }
     else if (state.view === 'rooms') rRoomsView();
     else if (state.view === 'cameras') rCamerasView();
     else if (state.view === 'systems') { rSystemsView(); loadAudit(); loadRules(); loadMessanaHistory(); }
@@ -2038,7 +2223,7 @@
       if (['rooms', 'cameras', 'systems'].includes(hash)) state.view = hash;
       renderCurrentView();
 
-      const pending = [];
+      const pending = [refreshHA()];
       if (state.view === 'overview' && state.camId) pending.push(loadCamera(state.camId));
       if (fullSync || !state.lightsSynced) pending.push(hydrateLights());
       Promise.allSettled(pending).finally(() => $('#btn-refresh').classList.remove('spin'));
@@ -2052,6 +2237,7 @@
 
   /* ---------- Actions ---------- */
   const actions = {
+    ha: haAction,
     view(v) { setView(v); },
     rfloor(f) { state.roomFloor = f; state.roomQuery = ''; rRoomsView(); },
     'sync-lights'() { hydrateLights(); },
@@ -2636,5 +2822,7 @@
   window.addEventListener('beforeunload', () => { stopNestWebRTC(); stopWallStreams(); });
   tickClock();
   setInterval(tickClock, 15000);
+  setInterval(refreshHA, 8000);
+  document.addEventListener('visibilitychange', refreshHA);
   boot(false);
 })();
