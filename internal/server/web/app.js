@@ -1506,6 +1506,7 @@
   const CHART_COLORS = ['var(--bronze)', 'var(--slate)', 'var(--sage)', '#A3769D'];
 
   async function loadMessanaHistory(forceRefresh = false) {
+    if (!state.inv?.messana?.configured) return;
     const mg = state.mGraph;
     mg.loading = true;
     renderMessanaGraphCard();
