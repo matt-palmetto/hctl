@@ -1,16 +1,16 @@
 name: CI
 
+# .membl/workflows/go.yml checks every pull request and push to main.
+# Retain the same checks for a manual run through the Membl Actions bridge.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch: {}
 
 permissions:
   contents: read
 
 jobs:
   go:
-    runs-on: ubuntu-latest
+    runs-on: membl-x64
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

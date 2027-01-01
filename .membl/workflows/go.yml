@@ -3,7 +3,7 @@ name: Native CI
 permissions: {}
 "on":
   push:
-    branches: [ci/membl, ci/home-assistant]
+    branches: [main, ci/membl, ci/home-assistant]
   pull_request: {}
   workflow_dispatch: {}
 jobs:
