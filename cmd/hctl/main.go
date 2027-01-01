@@ -26,6 +26,7 @@ import (
 	"github.com/dhh/hctl/internal/messana"
 	"github.com/dhh/hctl/internal/nest"
 	"github.com/dhh/hctl/internal/output"
+	"github.com/dhh/hctl/internal/player"
 	"github.com/dhh/hctl/internal/pool"
 	"github.com/dhh/hctl/internal/remote"
 	"github.com/dhh/hctl/internal/ring"
@@ -66,6 +67,9 @@ var services = []service{
 	{name: "awair", desc: "Awair air quality monitors (CO2, VOC, PM2.5, Local API)", configured: awair.IsConfigured, run: awair.Run, complete: awair.Complete},
 	{name: "kef", desc: "KEF W2 local speakers (LSX II, LS50W II, LS60)", configured: kef.IsConfigured, run: kef.Run, complete: kef.Complete},
 	{name: "avr", desc: "Integra / Onkyo AV receivers (local eISCP)", configured: avr.IsConfigured, run: avr.Run, complete: avr.Complete},
+	{name: "roku", desc: "Roku streaming players and TVs (local ECP)", configured: player.Roku.IsConfigured, run: player.Roku.Run, complete: player.Roku.Complete},
+	{name: "sonos", desc: "Sonos speakers (local UPnP)", configured: player.Sonos.IsConfigured, run: player.Sonos.Run, complete: player.Sonos.Complete},
+	{name: "heos", desc: "Denon and Marantz players (local HEOS CLI)", configured: player.HEOS.IsConfigured, run: player.HEOS.Run, complete: player.HEOS.Complete},
 }
 
 func findService(name string) *service {

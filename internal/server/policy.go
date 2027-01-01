@@ -15,6 +15,7 @@ var allowedRemoteServices = map[string]bool{
 	"lutron": true, "pool": true, "wiim": true, "messana": true,
 	"august": true, "ring": true, "nest": true, "c4": true, "lgtv": true, "atv": true, "adt": true, "unifi": true,
 	"garage": true, "locks": true, "ha": true, "awair": true, "kef": true, "avr": true,
+	"roku": true, "sonos": true, "heos": true,
 }
 
 var allowedRemoteInfoCmds = map[string]bool{
